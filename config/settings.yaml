@@ -1,0 +1,158 @@
+# =============================================================================
+# settings.yaml — Central configuration for BTC-FX Research Project
+# ALL parameters live here. No magic numbers in code.
+# =============================================================================
+
+project:
+  name: "Bitcoin-FX Predictability: Regime-Dependent Information Transmission"
+  version: "1.0.0"
+  random_seed: 42
+  log_level: "INFO"
+
+# -----------------------------------------------------------------------------
+# Data Settings
+# -----------------------------------------------------------------------------
+data:
+  start_date: "2017-01-01"
+  end_date: "2025-12-31"
+  frequency: "1d"                    # daily primary frequency
+  structural_break_date: "2024-01-10"  # Bitcoin ETF approval date
+  train_end_date: "2023-12-31"
+  test_start_date: "2024-01-01"
+
+  raw_path: "data/raw"
+  interim_path: "data/interim"
+  processed_path: "data/processed"
+
+  # Missing value handling
+  max_missing_pct: 0.05              # drop asset if >5% missing
+  fill_method: "ffill"               # forward-fill then back-fill
+  min_observations: 500              # minimum obs to include an asset
+
+# -----------------------------------------------------------------------------
+# Feature Engineering Settings
+# -----------------------------------------------------------------------------
+features:
+  return_lags: [1, 2, 3, 5, 10, 21]          # lag periods for returns
+  rolling_windows: [5, 10, 21, 63]            # rolling stat windows (days)
+  pca_n_components: 4                         # FX factor decomposition
+  carry_trade_pairs:                          # high-yield vs low-yield
+    - ["USDBRL", "USDJPY"]
+    - ["USDTRY", "USDCHF"]
+    - ["USDZAR", "EURUSD"]
+  momentum_windows: [21, 63, 252]             # 1m, 3m, 12m momentum
+  volatility_window: 21                       # rolling vol window
+
+# -----------------------------------------------------------------------------
+# Regime Detection Settings
+# -----------------------------------------------------------------------------
+regimes:
+  n_regimes: 3                       # bull, bear, sideways
+  vix_low_threshold: 20              # calm regime
+  vix_high_threshold: 30             # stress regime
+  em_stress_percentile: 75           # EM capital flight index threshold
+  ms_var_states: 2                   # Markov-switching states
+
+# -----------------------------------------------------------------------------
+# Model Settings
+# -----------------------------------------------------------------------------
+models:
+
+  # Walk-forward validation
+  walkforward:
+    initial_train_size: 756          # 3 years of daily data
+    step_size: 21                    # refit every 21 days (monthly)
+    min_train_size: 504              # never train on less than 2 years
+
+  # Econometric
+  econometric:
+    var_max_lags: 10
+    garch_p: 1
+    garch_q: 1
+    arima_max_p: 5
+    arima_max_q: 5
+    dcc_garch_lags: 1
+    ms_var_lags: 2
+
+  # Random Forest
+  random_forest:
+    n_estimators: 500
+    max_depth: 10
+    min_samples_leaf: 20
+    max_features: "sqrt"
+    n_jobs: -1
+
+  # XGBoost
+  xgboost:
+    n_estimators: 500
+    max_depth: 6
+    learning_rate: 0.01
+    subsample: 0.8
+    colsample_bytree: 0.8
+    reg_alpha: 0.1
+    reg_lambda: 1.0
+    early_stopping_rounds: 50
+
+  # LightGBM
+  lightgbm:
+    n_estimators: 500
+    max_depth: 6
+    learning_rate: 0.01
+    num_leaves: 31
+    subsample: 0.8
+    colsample_bytree: 0.8
+    reg_alpha: 0.1
+    reg_lambda: 1.0
+
+  # Temporal Fusion Transformer
+  tft:
+    hidden_size: 128
+    attention_head_size: 4
+    dropout: 0.1
+    hidden_continuous_size: 32
+    max_epochs: 100
+    batch_size: 64
+    learning_rate: 0.001
+    gradient_clip_val: 0.1
+    lookback: 30                     # days of history as context
+
+  # N-HiTS
+  nhits:
+    input_size: 30
+    h: 1                             # forecast horizon (1-day ahead)
+    max_steps: 1000
+    learning_rate: 0.001
+    batch_size: 32
+
+# -----------------------------------------------------------------------------
+# Evaluation Settings
+# -----------------------------------------------------------------------------
+evaluation:
+  bootstrap_n_samples: 1000          # bootstrap iterations for CIs
+  bootstrap_confidence: 0.95         # 95% confidence intervals
+  dm_test_alternative: "two-sided"   # Diebold-Mariano test direction
+  mcs_confidence: 0.10               # Model Confidence Set alpha
+  significance_level: 0.05
+  granger_max_lags: 10
+  bonferroni_correction: true        # multiple testing correction
+
+  metrics:
+    - "rmse"
+    - "mae"
+    - "mape"
+    - "directional_accuracy"
+    - "sharpe_ratio"                 # economic significance
+    - "information_coefficient"      # IC — standard in quant finance
+
+# -----------------------------------------------------------------------------
+# Visualization Settings
+# -----------------------------------------------------------------------------
+visualization:
+  dpi: 300
+  figure_format: "png"
+  style: "seaborn-v0_8-whitegrid"
+  palette: "husl"
+  figsize_default: [12, 6]
+  figsize_wide: [18, 6]
+  figsize_square: [10, 10]
+  save_path: "results/figures"

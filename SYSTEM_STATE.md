@@ -1,0 +1,186 @@
+# SYSTEM STATE — BTC-FX Research Project
+
+> This file is the single source of truth for project progress.
+> Read this first if context is lost. Update after every step is completed.
+
+---
+
+## Project Identity
+
+| Field | Value |
+|-------|-------|
+| **Project Name** | Bitcoin-FX Predictability: Regime-Dependent Information Transmission |
+| **Owner** | Rajnish Panwar |
+| **Target Role** | ML Engineer / Data Scientist |
+| **Education** | MSc Business Analytics, Bayes Business School |
+| **Project Path** | `/Users/rajnishpanwar/Desktop/btc_fx_research/` |
+| **Goal** | Institutional-grade (World Bank / BoE level) end-to-end research project |
+| **Started** | 2026-04-18 |
+
+---
+
+## Research Framework
+
+### Core Question
+Can Bitcoin price movements be predicted using FX exchange rate signals, and is this predictability regime-dependent?
+
+### Formal Hypotheses
+- **H1**: FX returns have no linear Granger-causal relationship with Bitcoin returns (null = efficient markets)
+- **H2**: FX-Bitcoin predictability is stronger during EM currency stress regimes (capital flight channel)
+- **H3**: On-chain Bitcoin metrics (exchange flows, hash rate) contain orthogonal predictive information to FX signals
+
+### Novel Contributions
+1. Post-ETF structural break analysis (Jan 2024) — tests if Bitcoin's FX relationship changed after institutional adoption
+2. EM Capital Flight Index — composite stress indicator built from EM FX pairs
+3. Attention-weight visualization on TFT — shows which FX pairs the model attends to in different regimes
+4. Regime-conditional evaluation — model performance reported separately per market regime
+
+---
+
+## 10-Step Roadmap
+
+| Step | Name | Status | Completed |
+|------|------|--------|-----------|
+| 1 | Project Architecture & Setup | ✅ DONE | 2026-04-18 |
+| 2 | Data Collection | ⬜ TODO | — |
+| 3 | EDA (Research-Grade) | ⬜ TODO | — |
+| 4 | Feature Engineering | ⬜ TODO | — |
+| 5 | Baseline & Econometric Models | ⬜ TODO | — |
+| 6 | ML Models | ⬜ TODO | — |
+| 7 | Deep Learning Models | ⬜ TODO | — |
+| 8 | Statistical Evaluation | ⬜ TODO | — |
+| 9 | Policy Analysis | ⬜ TODO | — |
+| 10 | Paper + Dashboard + Pipeline | ⬜ TODO | — |
+
+---
+
+## Step 1 — Architecture (COMPLETED 2026-04-18)
+
+### What Was Built
+- Full project directory structure (see folder map below)
+- `config/settings.yaml` — all parameters centralised, no magic numbers in code
+- `config/assets.yaml` — all data sources, tickers, descriptions
+- `environment.yml` — reproducible conda environment
+- `Makefile` — `make all` runs full pipeline end-to-end
+- `README.md` — written as a research abstract, not a file tree
+- `src/` skeleton — all module files with docstrings, ready for implementation
+- `.gitignore` — clean git history
+- This `SYSTEM_STATE.md` file
+
+### Key Architectural Decisions
+| Decision | Rationale |
+|----------|-----------|
+| `src/` separates logic from notebooks | Code is testable, reusable, not buried in cells |
+| `config/settings.yaml` for all params | Reproducible experiments, no magic numbers |
+| Raw data is never overwritten | `data/raw/` is append-only; transforms go to `interim/` |
+| `Makefile` pipeline | Institutional standard; `make all` = full reproducibility |
+| `environment.yml` not `requirements.txt` | Pins Python version + all deps for exact reproduction |
+
+---
+
+## Step 2 — Data Collection (NEXT)
+
+### Plan
+- **Assets**: Bitcoin (BTC-USD), 14 FX pairs, 4 macro controls, on-chain metrics, sentiment
+- **Sources**: Yahoo Finance (prices), FRED (macro), Glassnode/CoinMetrics (on-chain), Google Trends (sentiment)
+- **Frequency**: Daily (primary), hourly (stretch goal)
+- **Window**: 2017-01-01 to 2025-12-31
+- **Structural break point**: 2024-01-10 (Bitcoin ETF approval)
+
+### Assets to Collect
+**FX Pairs (14)**: EURUSD, GBPUSD, USDJPY, USDCHF, USDBRL, USDZAR, USDTRY, USDINR, USDMXN, AUDUSD, USDCAD, USDNOK, USDNZD, USDRUB
+
+**Macro (4)**: Gold (GC=F), Oil/WTI (CL=F), S&P 500 (^GSPC), VIX (^VIX)
+
+**On-Chain (target)**: Hash rate, Active addresses, Exchange inflows/outflows, SOPR
+
+**Sentiment**: Google Trends BTC search volume, Crypto Fear & Greed Index
+
+---
+
+## Folder Structure
+
+```
+btc_fx_research/
+├── SYSTEM_STATE.md          ← YOU ARE HERE
+├── README.md
+├── Makefile
+├── environment.yml
+├── .gitignore
+│
+├── config/
+│   ├── settings.yaml        ← all parameters
+│   └── assets.yaml          ← all tickers + sources
+│
+├── data/
+│   ├── raw/                 ← never modified after download
+│   ├── interim/             ← cleaned, not yet feature-engineered
+│   └── processed/           ← model-ready data + scalers
+│
+├── src/
+│   ├── data/
+│   │   ├── __init__.py
+│   │   ├── collect.py       ← data fetching (Step 2)
+│   │   └── clean.py         ← cleaning pipeline (Step 2)
+│   ├── features/
+│   │   ├── __init__.py
+│   │   └── build.py         ← feature engineering (Step 4)
+│   ├── models/
+│   │   ├── __init__.py
+│   │   ├── econometric.py   ← GARCH, DCC-GARCH, MS-VAR (Step 5)
+│   │   ├── ml.py            ← RF, XGBoost, LightGBM (Step 6)
+│   │   └── dl.py            ← TFT, N-HiTS, ensemble (Step 7)
+│   ├── evaluation/
+│   │   ├── __init__.py
+│   │   └── metrics.py       ← DM test, MCS, bootstrap (Step 8)
+│   └── visualization/
+│       ├── __init__.py
+│       └── plots.py         ← all plotting functions
+│
+├── notebooks/
+│   ├── 01_data_audit.ipynb
+│   ├── 02_eda.ipynb
+│   ├── 03_features.ipynb
+│   ├── 04_econometric.ipynb
+│   ├── 05_ml.ipynb
+│   ├── 06_dl.ipynb
+│   ├── 07_evaluation.ipynb
+│   └── 08_policy_analysis.ipynb
+│
+├── results/
+│   ├── figures/
+│   ├── tables/
+│   └── models/
+│
+├── paper/
+│   └── btc_fx_research.pdf  ← final paper (Step 10)
+│
+├── app/
+│   └── dashboard.py         ← Streamlit app (Step 10)
+│
+└── tests/
+    ├── test_collect.py
+    ├── test_features.py
+    └── test_metrics.py
+```
+
+---
+
+## Key Decisions Log
+
+| Date | Decision | Reason |
+|------|----------|--------|
+| 2026-04-18 | Start fresh (new repo) | Old project had poor modularity, magic numbers, missing tests |
+| 2026-04-18 | Target ML Engineer / DS roles | User background: MSc Bayes + IDCG internship (Tender Radar system) |
+| 2026-04-18 | Use conda environment.yml | Stronger reproducibility than requirements.txt alone |
+| 2026-04-18 | 3 formal hypotheses | Frames project as research, not just an ML exercise |
+
+---
+
+## How to Resume After Context Loss
+
+1. Read this file top to bottom
+2. Check the Roadmap table for current step
+3. Read the relevant step's section for what's planned
+4. Check `src/` and `notebooks/` to see what's already implemented
+5. Continue from where the last completed step left off

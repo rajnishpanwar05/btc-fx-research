@@ -1,0 +1,77 @@
+name: btc_fx_research
+channels:
+  - conda-forge
+  - defaults
+
+dependencies:
+  - python=3.11
+  - pip
+
+  # Core scientific stack
+  - numpy=1.26.*
+  - pandas=2.2.*
+  - scipy=1.13.*
+
+  # Visualization
+  - matplotlib=3.8.*
+  - seaborn=0.13.*
+  - plotly=5.22.*
+
+  # Jupyter
+  - jupyterlab=4.*
+  - ipykernel
+
+  # Config parsing
+  - pyyaml=6.*
+
+  - pip:
+    # Data collection
+    - yfinance==0.2.*
+    - pandas-datareader==0.10.*
+    - fredapi==0.5.*
+    - pytrends==4.9.*
+    - requests==2.31.*
+
+    # Econometric / Stats
+    - statsmodels==0.14.*
+    - arch==6.*                    # GARCH models
+    - pmdarima==2.0.*              # AutoARIMA
+    - pymc==5.*                    # Bayesian models (TVP-VAR)
+
+    # Machine Learning
+    - scikit-learn==1.5.*
+    - xgboost==2.0.*
+    - lightgbm==4.*
+    - catboost==1.2.*
+    - shap==0.45.*
+    - optuna==3.6.*                # hyperparameter optimization
+
+    # Deep Learning
+    - torch==2.3.*
+    - pytorch-lightning==2.2.*
+    - pytorch-forecasting==1.0.*   # TFT and N-HiTS
+    - neuralforecast==1.7.*        # N-HiTS alternative
+
+    # Statistical tests
+    - pingouin==0.5.*              # statistical tests
+    - pymannkendall==1.4.*         # trend tests
+
+    # Model evaluation
+    - properscoring==0.1.*        # proper scoring rules
+    - sktime==0.29.*               # time-series ML framework
+
+    # Data quality
+    - great-expectations==0.18.*
+
+    # Reproducibility
+    - mlflow==2.13.*               # experiment tracking
+
+    # Dashboard
+    - streamlit==1.35.*
+    - streamlit-plotly-events==0.0.*
+
+    # Utilities
+    - tqdm==4.66.*
+    - python-dotenv==1.0.*
+    - loguru==0.7.*                # better logging
+    - joblib==1.4.*

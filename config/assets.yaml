@@ -1,0 +1,206 @@
+# =============================================================================
+# assets.yaml — All data assets: tickers, sources, descriptions, categories
+# =============================================================================
+
+target:
+  - ticker: "BTC-USD"
+    name: "Bitcoin"
+    source: "yahoo"
+    category: "crypto"
+    description: "Bitcoin price in USD, daily OHLCV"
+
+# -----------------------------------------------------------------------------
+# FX Pairs
+# -----------------------------------------------------------------------------
+fx:
+  major:
+    - ticker: "EURUSD=X"
+      name: "EUR/USD"
+      source: "yahoo"
+      category: "fx_major"
+      description: "Euro / US Dollar"
+
+    - ticker: "GBPUSD=X"
+      name: "GBP/USD"
+      source: "yahoo"
+      category: "fx_major"
+      description: "British Pound / US Dollar"
+
+    - ticker: "USDJPY=X"
+      name: "USD/JPY"
+      source: "yahoo"
+      category: "fx_major"
+      description: "US Dollar / Japanese Yen (safe haven)"
+
+    - ticker: "USDCHF=X"
+      name: "USD/CHF"
+      source: "yahoo"
+      category: "fx_major"
+      description: "US Dollar / Swiss Franc (safe haven)"
+
+  emerging:
+    - ticker: "USDBRL=X"
+      name: "USD/BRL"
+      source: "yahoo"
+      category: "fx_emerging"
+      description: "US Dollar / Brazilian Real"
+
+    - ticker: "USDZAR=X"
+      name: "USD/ZAR"
+      source: "yahoo"
+      category: "fx_emerging"
+      description: "US Dollar / South African Rand"
+
+    - ticker: "USDTRY=X"
+      name: "USD/TRY"
+      source: "yahoo"
+      category: "fx_emerging"
+      description: "US Dollar / Turkish Lira (high volatility)"
+
+    - ticker: "USDINR=X"
+      name: "USD/INR"
+      source: "yahoo"
+      category: "fx_emerging"
+      description: "US Dollar / Indian Rupee"
+
+    - ticker: "USDMXN=X"
+      name: "USD/MXN"
+      source: "yahoo"
+      category: "fx_emerging"
+      description: "US Dollar / Mexican Peso"
+
+    - ticker: "USDRUB=X"
+      name: "USD/RUB"
+      source: "yahoo"
+      category: "fx_emerging"
+      description: "US Dollar / Russian Ruble (Ukraine war impact)"
+
+  commodity_linked:
+    - ticker: "AUDUSD=X"
+      name: "AUD/USD"
+      source: "yahoo"
+      category: "fx_commodity"
+      description: "Australian Dollar / US Dollar (iron ore proxy)"
+
+    - ticker: "USDCAD=X"
+      name: "USD/CAD"
+      source: "yahoo"
+      category: "fx_commodity"
+      description: "US Dollar / Canadian Dollar (oil proxy)"
+
+    - ticker: "USDNOK=X"
+      name: "USD/NOK"
+      source: "yahoo"
+      category: "fx_commodity"
+      description: "US Dollar / Norwegian Krone (oil proxy)"
+
+    - ticker: "NZDUSD=X"
+      name: "NZD/USD"
+      source: "yahoo"
+      category: "fx_commodity"
+      description: "New Zealand Dollar / US Dollar (dairy/agri proxy)"
+
+# -----------------------------------------------------------------------------
+# Macro Controls
+# -----------------------------------------------------------------------------
+macro:
+  - ticker: "GC=F"
+    name: "Gold"
+    source: "yahoo"
+    category: "macro"
+    description: "Gold futures price (risk-off/safe haven)"
+
+  - ticker: "CL=F"
+    name: "WTI Oil"
+    source: "yahoo"
+    category: "macro"
+    description: "WTI crude oil futures"
+
+  - ticker: "^GSPC"
+    name: "S&P 500"
+    source: "yahoo"
+    category: "macro"
+    description: "S&P 500 index (risk appetite proxy)"
+
+  - ticker: "^VIX"
+    name: "VIX"
+    source: "yahoo"
+    category: "macro"
+    description: "CBOE Volatility Index (fear gauge)"
+
+  - ticker: "DX-Y.NYB"
+    name: "DXY"
+    source: "yahoo"
+    category: "macro"
+    description: "US Dollar Index — broad dollar strength"
+
+  - ticker: "^TNX"
+    name: "US 10Y Yield"
+    source: "yahoo"
+    category: "macro"
+    description: "10-Year US Treasury yield (risk-free rate)"
+
+# -----------------------------------------------------------------------------
+# FRED Macro Series (via fredapi)
+# -----------------------------------------------------------------------------
+fred:
+  - series_id: "DEXUSEU"
+    name: "USD/EUR FRED"
+    category: "fx_fred"
+    description: "Federal Reserve FX rates cross-check"
+
+  - series_id: "TEDRATE"
+    name: "TED Spread"
+    category: "macro_fred"
+    description: "Interbank stress indicator"
+
+  - series_id: "BAMLH0A0HYM2"
+    name: "HY Credit Spread"
+    category: "macro_fred"
+    description: "High yield credit spread — risk appetite"
+
+  - series_id: "T10Y2Y"
+    name: "Yield Curve"
+    category: "macro_fred"
+    description: "10Y-2Y Treasury spread (recession indicator)"
+
+# -----------------------------------------------------------------------------
+# On-Chain Metrics (via CoinMetrics free tier / manual CSV)
+# -----------------------------------------------------------------------------
+onchain:
+  - name: "hash_rate"
+    source: "coinmetrics"
+    description: "Bitcoin network hash rate — miner health"
+
+  - name: "active_addresses"
+    source: "coinmetrics"
+    description: "Daily active Bitcoin addresses — adoption proxy"
+
+  - name: "exchange_inflow"
+    source: "coinmetrics"
+    description: "BTC flowing into exchanges — sell pressure signal"
+
+  - name: "exchange_outflow"
+    source: "coinmetrics"
+    description: "BTC flowing out of exchanges — hodl signal"
+
+  - name: "sopr"
+    source: "coinmetrics"
+    description: "Spent Output Profit Ratio — market profitability"
+
+  - name: "nvt_ratio"
+    source: "coinmetrics"
+    description: "Network Value to Transactions — valuation metric"
+
+# -----------------------------------------------------------------------------
+# Sentiment / Alternative Data
+# -----------------------------------------------------------------------------
+sentiment:
+  - name: "fear_greed_index"
+    source: "alternative.me"
+    description: "Crypto Fear & Greed Index (0-100)"
+    url: "https://api.alternative.me/fng/"
+
+  - name: "google_trends_btc"
+    source: "pytrends"
+    description: "Google search interest for 'Bitcoin' globally"
