@@ -43,7 +43,7 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 |------|------|--------|-----------|
 | 1 | Project Architecture & Setup | ✅ DONE | 2026-04-18 |
 | 2 | Data Collection | ✅ DONE | 2026-04-18 |
-| 3 | EDA (Research-Grade) | ⬜ TODO | — |
+| 3 | EDA (Research-Grade) | ✅ DONE | 2026-04-18 |
 | 4 | Feature Engineering | ⬜ TODO | — |
 | 5 | Baseline & Econometric Models | ⬜ TODO | — |
 | 6 | ML Models | ⬜ TODO | — |
