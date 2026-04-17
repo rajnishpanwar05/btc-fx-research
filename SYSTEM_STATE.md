@@ -42,7 +42,7 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 | Step | Name | Status | Completed |
 |------|------|--------|-----------|
 | 1 | Project Architecture & Setup | ✅ DONE | 2026-04-18 |
-| 2 | Data Collection | ⬜ TODO | — |
+| 2 | Data Collection | ✅ DONE | 2026-04-18 |
 | 3 | EDA (Research-Grade) | ⬜ TODO | — |
 | 4 | Feature Engineering | ⬜ TODO | — |
 | 5 | Baseline & Econometric Models | ⬜ TODO | — |
@@ -78,7 +78,49 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 
 ---
 
-## Step 2 — Data Collection (NEXT)
+## Step 2 — Data Collection (COMPLETED 2026-04-18)
+
+### What Was Built
+- `src/data/collect.py` — full production pipeline with 5 collectors:
+  - `YahooCollector`: BTC + 14 FX pairs + 6 macro assets via yfinance
+  - `FREDCollector`: TED spread, yield curve, HY credit spread via FRED public CSV API
+  - `CoinMetricsCollector`: 9 on-chain metrics via CoinMetrics community API (free, no key)
+  - `FearGreedCollector`: Crypto Fear & Greed Index via alternative.me API
+  - `GoogleTrendsCollector`: BTC search interest via pytrends
+  - Collection manifest written to `data/raw/collection_manifest.json`
+- `src/data/clean.py` — full cleaning pipeline:
+  - Date alignment to common calendar (daily, crypto 7d/week)
+  - Missing value handling (ffill+bfill, drop if >5% missing)
+  - Outlier detection via Z-score on log returns (|Z|>5 = data error)
+  - Log return calculation
+  - ADF + KPSS stationarity tests on all series
+  - Structural break dummies: ETF era, COVID, Ukraine war
+  - Combined dataset: prices + on-chain + sentiment + dummies
+  - Data quality report → `results/tables/02_data_quality_report.txt`
+- `tests/test_collect.py` — 12 unit tests covering config, returns, stationarity, dummies
+- `notebooks/01_data_audit.ipynb` — 9-section audit notebook (imports from src/)
+
+### Key Design Decisions
+| Decision | Rationale |
+|----------|-----------|
+| Log returns (not simple) | Additive, more normal, standard in financial econometrics |
+| CoinMetrics free tier | No API key needed; covers 9 key on-chain metrics |
+| JSON manifest | Tracks what was collected and when for reproducibility |
+| Structural dummies at clean stage | Available to all downstream models as features |
+| Z-score >5 for outlier threshold | Catches data errors, not real market moves |
+
+### Data Sources Summary
+| Source | Assets | Key Data |
+|--------|--------|----------|
+| Yahoo Finance | 21 assets | BTC, 14 FX, 6 macro (close prices) |
+| FRED | 4 series | TED spread, yield curve, HY spread, USD/EUR |
+| CoinMetrics | 9 metrics | Hash rate, active addresses, exchange flows, NVT |
+| Alternative.me | 1 index | Fear & Greed Index (0-100 daily) |
+| Google Trends | 4 keywords | Bitcoin search volume (weekly → daily interpolated) |
+
+---
+
+## Step 3 — EDA (NEXT)
 
 ### Plan
 - **Assets**: Bitcoin (BTC-USD), 14 FX pairs, 4 macro controls, on-chain metrics, sentiment
