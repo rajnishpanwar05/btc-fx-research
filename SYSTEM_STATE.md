@@ -47,7 +47,7 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 | 4 | Feature Engineering | ✅ DONE | 2026-04-18 |
 | 5 | Baseline & Econometric Models | ✅ DONE | 2026-04-18 |
 | 6 | ML Models | ✅ DONE | 2026-04-18 |
-| 7 | Deep Learning Models | ⬜ TODO | — |
+| 7 | Deep Learning Models | ✅ DONE | 2026-04-18 |
 | 8 | Statistical Evaluation | ⬜ TODO | — |
 | 9 | Policy Analysis | ⬜ TODO | — |
 | 10 | Paper + Dashboard + Pipeline | ⬜ TODO | — |
@@ -165,6 +165,45 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 | 5 feature sets | Every set answers a different sub-question of the BoE brief |
 | RobustScaler per set | Robust to BTC outliers; fitted on train, applied to test |
 | 25 unit tests | All tests cover leakage, binary targets, train/test overlap |
+
+---
+
+## Step 7 — Deep Learning Models (COMPLETED 2026-04-18)
+
+### What Was Built
+- `src/models/dl.py` — full DL pipeline:
+  - `LSTMForecaster`: 2-layer stacked LSTM, dropout, AdamW + ReduceLROnPlateau, early stopping
+  - `GRUForecaster`: 2-layer stacked GRU (leaner LSTM alternative)
+  - `PatchTSTForecaster`: Patch Time Series Transformer (Nie et al. 2023) — divides sequence into non-overlapping patches, treats each as a transformer token; captures local temporal patterns at coarser granularity
+  - `train_model()`: generic training loop with val early stopping, gradient clipping
+  - `run_dl_walkforward()`: walk-forward evaluation, refits on step boundaries
+  - `run_tft_walkforward()`: TFT via pytorch-forecasting (conditional on install)
+  - `run_nhits_walkforward()`: N-HiTS via neuralforecast (conditional on install)
+  - `run_deep_ensemble()`: 5-seed ensemble, returns mean + std uncertainty
+  - `extract_patchtst_attention()`: extracts mean attention matrix over test set
+  - `attention_by_regime()`: computes attention matrices split by regime label
+  - `evaluate_all_dl_models()`: LSTM + GRU + PatchTST (+ TFT/NHITS if available) × 2 targets
+  - `run_attention_analysis()`: saves global + regime attention to pkl
+  - `run_deep_ensemble_pipeline()`: 5-seed LSTM ensemble with uncertainty CSV
+  - `run_dl_regime_evaluation()`: PatchTST × ETF era / vol regime
+- `notebooks/06_dl.ipynb` — 9-section analysis notebook:
+  - DL vs ML benchmark comparison table + bar chart
+  - Volatility forecasting RMSE
+  - PatchTST attention heatmaps (global + per regime)
+  - Pre vs Post ETF attention difference matrix (novel visualisation)
+  - Deep ensemble uncertainty band chart
+  - Regime-conditional DA (DL vs ML overlay)
+  - Rolling 63-day directional accuracy over time
+
+### Key Design Decisions
+| Decision | Rationale |
+|----------|-----------|
+| PatchTST over vanilla ViT | 2023 SOTA for time series; patches reduce sequence length for attention |
+| Attention per regime (novel) | Shows WHICH temporal lags model uses in each regime — interpretable contribution |
+| 5-seed deep ensemble | Distribution-free uncertainty without parametric assumptions |
+| Gradient clipping (max_norm=1.0) | Prevents exploding gradients in LSTM on volatile BTC returns |
+| Refit at every walk-forward boundary | Financially rigorous; prevents stale model drift |
+| TFT/N-HiTS conditional on install | Graceful degradation — core models (LSTM/GRU/PatchTST) don't require heavy deps |
 
 ---
 
