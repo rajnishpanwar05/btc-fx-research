@@ -45,7 +45,7 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 | 2 | Data Collection | ✅ DONE | 2026-04-18 |
 | 3 | EDA (Research-Grade) | ✅ DONE | 2026-04-18 |
 | 4 | Feature Engineering | ✅ DONE | 2026-04-18 |
-| 5 | Baseline & Econometric Models | ⬜ TODO | — |
+| 5 | Baseline & Econometric Models | ✅ DONE | 2026-04-18 |
 | 6 | ML Models | ⬜ TODO | — |
 | 7 | Deep Learning Models | ⬜ TODO | — |
 | 8 | Statistical Evaluation | ⬜ TODO | — |
@@ -165,6 +165,37 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 | 5 feature sets | Every set answers a different sub-question of the BoE brief |
 | RobustScaler per set | Robust to BTC outliers; fitted on train, applied to test |
 | 25 unit tests | All tests cover leakage, binary targets, train/test overlap |
+
+---
+
+## Step 5 — Baseline & Econometric Models (COMPLETED 2026-04-18)
+
+### What Was Built
+- `src/models/econometric.py` — full econometric model suite:
+  - `compute_metrics()`: RMSE, MAE, MAPE, NMSE, DA (directional accuracy), IC (Spearman)
+  - `WalkForwardEngine`: expanding-window splits, initial_size=756, step=21
+  - **Baselines**: NaiveModel (last value), HistoricalMeanModel, RandomWalkModel
+  - `run_arima_walkforward()`: AR(5,0,0) auto-regressive baseline
+  - `run_garch_walkforward()`: GARCH(1,1) via arch package — volatility benchmark
+  - `run_arimax_walkforward()`: ARIMA + FX exogenous — **core BoE test**
+  - `run_var_walkforward()`: VAR with AIC lag selection — multi-variate
+  - `run_linear_walkforward()`: generic for Ridge / Lasso / ElasticNet
+  - `evaluate_all_models()`: runs all models × 3 feature sets × 4 targets
+  - `run_lasso_feature_selection()`: LassoCV, groups coefficients by INT_/FX/MACRO/etc.
+  - `main()`: prints "KEY FINDING — Does FX add value beyond internal baseline?"
+- `notebooks/04_econometric.ipynb` — 9-section analysis notebook:
+  - ARIMA vs ARIMAX comparison (annotated % improvement = BoE answer)
+  - Lasso coefficient bar chart by feature group (colour-coded)
+  - Internal vs External feature set comparison bar chart
+
+### Key Design Decisions
+| Decision | Rationale |
+|----------|-----------|
+| Walk-forward, not rolling window | Expanding window is standard for financial forecasting papers |
+| ARIMAX as the core BoE test | Directly adds FX as exogenous to AR — shows marginal FX contribution |
+| GARCH(1,1) as vol benchmark | Standard in financial econometrics; Wang et al. use this |
+| Lasso for feature selection | Shrinks irrelevant FX coefficients to zero; interpretable |
+| 3 feature sets in evaluation | internal_only vs fx_only vs internal_fx answers the BoE question |
 
 ---
 
