@@ -46,7 +46,7 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 | 3 | EDA (Research-Grade) | ✅ DONE | 2026-04-18 |
 | 4 | Feature Engineering | ✅ DONE | 2026-04-18 |
 | 5 | Baseline & Econometric Models | ✅ DONE | 2026-04-18 |
-| 6 | ML Models | ⬜ TODO | — |
+| 6 | ML Models | ✅ DONE | 2026-04-18 |
 | 7 | Deep Learning Models | ⬜ TODO | — |
 | 8 | Statistical Evaluation | ⬜ TODO | — |
 | 9 | Policy Analysis | ⬜ TODO | — |
@@ -165,6 +165,51 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 | 5 feature sets | Every set answers a different sub-question of the BoE brief |
 | RobustScaler per set | Robust to BTC outliers; fitted on train, applied to test |
 | 25 unit tests | All tests cover leakage, binary targets, train/test overlap |
+
+---
+
+## Step 6 — ML Models (COMPLETED 2026-04-18)
+
+### What Was Built
+- `src/models/ml.py` — full ML pipeline:
+  - `compute_ml_metrics()`: RMSE, MAE, R², DA, IC (regression); Accuracy, ROC-AUC (classification)
+  - `optimise_hyperparams()`: Optuna TPE sampler × 5 objectives (RF, XGBoost, LightGBM, CatBoost) with TimeSeriesSplit CV
+  - `run_ml_walkforward()`: reuses WalkForwardEngine; refits model at every step boundary
+  - `compute_shap_values()`: TreeExplainer with interventional perturbation
+  - `shap_by_regime()`: mean |SHAP| per feature group split by regime label
+  - `shap_group_summary()`: aggregates feature importance by prefix group (INT_ / EXT_FX_ / etc.)
+  - `SplitConformalRegressor`: split conformal prediction intervals with marginal coverage guarantee
+  - `evaluate_by_regime()`: breaks out any metric by regime label (ETF era, vol, EM stress)
+  - `build_stacking_ensemble()`: Ridge meta-learner stacking over tree base learners
+  - `evaluate_all_ml_models()`: 4 feature sets × 4 targets × 4 models + MLflow logging
+  - `run_shap_analysis()`: global + regime-conditional SHAP on full feature set
+  - `run_conformal_intervals()`: coverage table at alpha 0.20/0.10/0.05
+  - `run_regime_conditional_evaluation()`: ETF era / vol regime / EM stress (tests H2)
+  - `run_stacking_ensemble()`: walk-forward stacking evaluation
+- `notebooks/05_ml.ipynb` — 10-section analysis notebook:
+  - Feature set comparison bar chart (annotated FX % improvement)
+  - Direction accuracy chart vs 50% random baseline
+  - SHAP beeswarm (top 20 features) + group importance bar chart
+  - Regime-conditional SHAP (pre/post ETF)
+  - Conformal coverage calibration chart
+  - H2 test bar chart (EM stress vs calm regime DA)
+  - Stacking vs best single model comparison
+- `tests/test_ml.py` — 30 unit tests in 9 classes:
+  - TestRegressionMetrics (6 tests), TestClassificationMetrics (3 tests)
+  - TestModelBuilder (4 tests), TestWalkForwardML (3 tests)
+  - TestSHAPGroupSummary (5 tests), TestConformalPrediction (4 tests)
+  - TestRegimeEvaluation (4 tests), TestStackingEnsemble (3 tests)
+  - TestOptunaHPO (4 tests)
+
+### Key Design Decisions
+| Decision | Rationale |
+|----------|-----------|
+| Optuna TPE with TimeSeriesSplit | Prevents lookahead bias in HPO; TPE converges faster than random search |
+| SHAP TreeExplainer (interventional) | Correctly handles correlated features; no coalitional assumption |
+| Split conformal (inductive CP) | Distribution-free coverage guarantee; no parametric assumptions |
+| Ridge meta-learner in stacking | Regularised; prevents stacking from overfitting on small calibration set |
+| 4 feature sets in ML eval | Directly mirrors econometric step; allows apples-to-apples comparison |
+| Regime-conditional evaluation | Required to test H2; global metrics can mask regime heterogeneity |
 
 ---
 
