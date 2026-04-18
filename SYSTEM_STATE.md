@@ -44,7 +44,7 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 | 1 | Project Architecture & Setup | ✅ DONE | 2026-04-18 |
 | 2 | Data Collection | ✅ DONE | 2026-04-18 |
 | 3 | EDA (Research-Grade) | ✅ DONE | 2026-04-18 |
-| 4 | Feature Engineering | ⬜ TODO | — |
+| 4 | Feature Engineering | ✅ DONE | 2026-04-18 |
 | 5 | Baseline & Econometric Models | ⬜ TODO | — |
 | 6 | ML Models | ⬜ TODO | — |
 | 7 | Deep Learning Models | ⬜ TODO | — |
@@ -120,7 +120,55 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 
 ---
 
-## Step 3 — EDA (NEXT)
+## Step 4 — Feature Engineering (COMPLETED 2026-04-18)
+
+### What Was Built
+- `src/features/build.py` — full feature pipeline (9 feature groups + targets):
+
+**INTERNAL DETERMINANTS (Bitcoin-specific)**
+- Lagged BTC returns (lags 1,2,3,5,10,21)
+- Rolling mean/std/skew/kurtosis (windows 5,10,21,63)
+- Lagged realised volatility (21-day, lags 1–21)
+- Price vs moving average ratio (MA 5,10,21,63,200)
+- Momentum (21d, 63d, 252d)
+- Volatility ratios (5/21, 21/63)
+
+**EXTERNAL DETERMINANTS (FX + Macro + On-Chain + Sentiment)**
+- FX lagged returns + rolling stats (14 pairs × 6 lags × 4 windows)
+- PCA currency factors (4 orthogonal factors, fitted on train only)
+- Carry trade differentials (3 pairs)
+- EM Capital Flight Index (novel contribution — composite EM stress)
+- Macro features (VIX, S&P500, Gold, Oil, DXY, Yield Curve)
+- On-chain metrics (hash rate, exchange flows, NVT — from CoinMetrics)
+- Sentiment (Fear & Greed, Google Trends)
+- Regime indicators (ETF, COVID, Ukraine dummies + BTC trend + vol regime)
+
+**TARGETS (5 variables)**
+- btc_return_1d     : 1-day ahead log return
+- btc_direction_1d  : Binary direction (1=up, 0=down)
+- btc_vol_1d_fwd    : 1-day ahead realised volatility (VOL_1 per Wang et al.)
+- btc_vol_7d_fwd    : 7-day ahead realised volatility (VOL_7)
+- btc_vol_30d_fwd   : 30-day ahead realised volatility (VOL_30)
+
+**5 FEATURE SETS (key for answering BoE question)**
+- internal_only  : BTC autoregressive baseline (benchmark)
+- fx_only        : FX features only (answers BoE question in isolation)
+- internal_fx    : Internal + FX (does FX add to autoregressive baseline?)
+- external_all   : All external features
+- full           : All features combined
+
+### Key Design Decisions
+| Decision | Rationale |
+|----------|-----------|
+| Wang et al. internal/external split | Directly mirrors the reference paper; BoE can see the FX contribution clearly |
+| PCA fitted on train only | No lookahead bias in factor construction |
+| 5 feature sets | Every set answers a different sub-question of the BoE brief |
+| RobustScaler per set | Robust to BTC outliers; fitted on train, applied to test |
+| 25 unit tests | All tests cover leakage, binary targets, train/test overlap |
+
+---
+
+## Step 3 — EDA (COMPLETED 2026-04-18 — see above)
 
 ### Plan
 - **Assets**: Bitcoin (BTC-USD), 14 FX pairs, 4 macro controls, on-chain metrics, sentiment
