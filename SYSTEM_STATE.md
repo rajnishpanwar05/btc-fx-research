@@ -48,7 +48,7 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 | 5 | Baseline & Econometric Models | ✅ DONE | 2026-04-18 |
 | 6 | ML Models | ✅ DONE | 2026-04-18 |
 | 7 | Deep Learning Models | ✅ DONE | 2026-04-18 |
-| 8 | Statistical Evaluation | ⬜ TODO | — |
+| 8 | Statistical Evaluation | ✅ DONE | 2026-04-18 |
 | 9 | Policy Analysis | ⬜ TODO | — |
 | 10 | Paper + Dashboard + Pipeline | ⬜ TODO | — |
 
@@ -165,6 +165,49 @@ Can Bitcoin price movements be predicted using FX exchange rate signals, and is 
 | 5 feature sets | Every set answers a different sub-question of the BoE brief |
 | RobustScaler per set | Robust to BTC outliers; fitted on train, applied to test |
 | 25 unit tests | All tests cover leakage, binary targets, train/test overlap |
+
+---
+
+## Step 8 — Statistical Evaluation (COMPLETED 2026-04-18)
+
+### What Was Built
+- `src/evaluation/metrics.py` — full statistical evaluation suite:
+  - `compute_all_metrics()`: RMSE, MAE, MAPE, NMSE, DA, IC, MZ-R², bias
+  - `dm_test()`: Diebold-Mariano (1995) with Harvey-Leybourne-Newbold (1997) small-sample correction; supports squared/absolute loss, two-sided/one-sided alternatives
+  - `dm_test_matrix()`: all pairwise DM tests for N models
+  - `bonferroni_correction()`: FWER control (conservative)
+  - `bh_correction()`: Benjamini-Hochberg FDR correction (less conservative)
+  - `model_confidence_set()`: Hansen, Lunde & Nason (2011) MCS with block bootstrap critical values
+  - `bootstrap_ci()`: block bootstrap CI for any scalar metric (preserves temporal dependence)
+  - `bootstrap_metrics_table()`: RMSE + DA CIs for all models in one call
+  - `mincer_zarnowitz()`: MZ regression with HAC standard errors + joint F-test (alpha=0, beta=1)
+  - `encompassing_test()`: Harvey, Leybourne & Newbold (1998) encompassing
+  - `granger_causality_test()` + `granger_causality_table()`: Granger (1969) with Bonferroni correction (tests H1)
+  - `chow_test()`: Chow (1960) structural break at ETF date
+  - `cusum_test()`: Brown-Durbin-Evans (1975) stability test
+  - `generate_evaluation_report()`: loads all model results + runs full test suite
+  - `run_granger_analysis()`: loads returns.csv, tests all FX pairs → BTC
+  - `run_structural_break_analysis()`: Chow test across all saved models
+  - `build_summary_table()`: master publication-ready table merging all steps
+- `notebooks/07_evaluation.ipynb` — 9-section analysis notebook:
+  - Granger causality bar chart (-log10 p-values, H1 decision)
+  - DM test heatmap (statistics + p-values)
+  - Bootstrap CI forest plot (RMSE + DA with error bars)
+  - MCS membership chart
+  - MZ β coefficient chart (efficiency test)
+  - Chow test table
+  - H1/H2/H3 hypothesis summary cell
+  - Publication-ready Table 1
+- `tests/test_metrics.py` — 35 unit tests in 8 classes
+
+### Key Design Decisions
+| Decision | Rationale |
+|----------|-----------|
+| HLN correction on DM test | Small-sample DM is over-sized; HLN adjustment is standard in forecasting papers |
+| Block bootstrap (not iid) | Financial returns have serial dependence — iid bootstrap is invalid |
+| Both Bonferroni and BH | Bonferroni controls FWER (conservative, more publishable); BH reduces false negatives |
+| MCS over pairwise tests | MCS accounts for data snooping bias; single standard in forecasting literature |
+| HAC standard errors in MZ | Heteroskedastic + autocorrelated forecast errors are standard for financial time series |
 
 ---
 
