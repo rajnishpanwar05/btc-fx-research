@@ -109,19 +109,44 @@ def handle_missing(data: dict[str, pd.DataFrame], cfg: dict) -> dict[str, pd.Dat
       - Drop columns with > max_missing_pct missing after filling
     """
     max_missing = cfg["data"]["max_missing_pct"]
+    min_obs = cfg["data"]["min_observations"]
     logger.info(f"Handling missing values (threshold: {max_missing*100:.0f}%) ...")
 
     cleaned = {}
     for key, df in data.items():
-        # Forward-fill then backward-fill
-        df_filled = df.ffill().bfill()
+        if key == "prices":
+            df_filled = df.ffill()
+        elif key in {"fred", "onchain", "fear_greed", "google_trends"}:
+            # Forward-only fill avoids importing future information into the past.
+            df_filled = df.ffill()
+        else:
+            df_filled = df.copy()
 
-        # Drop columns that are still too sparse
-        missing_pct = df_filled.isna().mean()
-        to_drop = missing_pct[missing_pct > max_missing].index.tolist()
+        # Drop columns that are too sparse in usable history or have too few observations.
+        to_drop = []
+        stats_rows = []
+        for col in df_filled.columns:
+            series = df_filled[col]
+            non_na = series.dropna()
+            if len(non_na) < min_obs:
+                to_drop.append(col)
+                continue
+
+            first_valid = series.first_valid_index()
+            last_valid = series.last_valid_index()
+            if first_valid is None or last_valid is None:
+                to_drop.append(col)
+                continue
+
+            in_sample = series.loc[first_valid:last_valid]
+            interior_missing = in_sample.isna().mean()
+            stats_rows.append((col, interior_missing, len(non_na)))
+            if interior_missing > max_missing:
+                to_drop.append(col)
+
         if to_drop:
             logger.warning(f"  {key}: dropping {len(to_drop)} columns "
-                           f"(>{max_missing*100:.0f}% missing): {to_drop}")
+                           f"(insufficient usable history): {to_drop}")
             df_filled = df_filled.drop(columns=to_drop)
 
         # Report remaining NaNs
@@ -130,8 +155,9 @@ def handle_missing(data: dict[str, pd.DataFrame], cfg: dict) -> dict[str, pd.Dat
             logger.warning(f"  {key}: {remaining_nan} NaNs remain after fill")
 
         cleaned[key] = df_filled
+        avg_missing = np.mean([row[1] for row in stats_rows]) * 100 if stats_rows else 0.0
         logger.info(f"  {key}: {df_filled.shape}, "
-                    f"{missing_pct.mean()*100:.2f}% avg missing before fill")
+                    f"{avg_missing:.2f}% avg interior missing after fill")
 
     return cleaned
 
@@ -148,28 +174,35 @@ def detect_outliers(prices: pd.DataFrame) -> pd.DataFrame:
     logger.info("Detecting and handling outliers ...")
 
     log_ret = np.log(prices / prices.shift(1))
-    z_scores = np.abs(stats.zscore(log_ret.dropna(), nan_policy="omit"))
+    valid_ret = log_ret.iloc[1:].copy()
+    z_scores = (valid_ret - valid_ret.mean()) / valid_ret.std(ddof=0)
+    mask = z_scores.abs() > 5
 
-    outlier_counts = (z_scores > 5).sum(axis=0)
+    outlier_counts = mask.sum(axis=0)
     total_outliers = outlier_counts.sum()
 
     if total_outliers > 0:
         logger.warning(f"  Found {total_outliers} extreme outliers (|Z|>5) "
                        f"across {(outlier_counts > 0).sum()} assets")
 
-        # Reconstruct prices from cleaned returns
-        mask = z_scores > 5
         log_ret_clean = log_ret.copy()
-        log_ret_clean[mask] = np.nan
+        log_ret_clean.iloc[1:] = log_ret_clean.iloc[1:].mask(mask)
         log_ret_clean = log_ret_clean.ffill()
 
         # Reconstruct price from first valid price + cleaned returns
         prices_clean = prices.copy()
         for col in prices.columns:
             if outlier_counts.get(col, 0) > 0:
-                prices_clean[col] = prices[col].iloc[0] * np.exp(
-                    log_ret_clean[col].cumsum()
-                )
+                first_valid = prices[col].first_valid_index()
+                if first_valid is None:
+                    continue
+
+                reconstructed = prices[col].copy()
+                running = log_ret_clean.loc[first_valid:, col].fillna(0).cumsum()
+                anchor = prices.loc[first_valid, col]
+                reconstructed.loc[first_valid:] = np.exp(running) * anchor
+                reconstructed.loc[:first_valid] = prices.loc[:first_valid, col]
+                prices_clean[col] = reconstructed
     else:
         prices_clean = prices.copy()
         logger.info("  No extreme outliers detected")
@@ -196,6 +229,28 @@ def calculate_returns(prices: pd.DataFrame) -> pd.DataFrame:
 
     logger.info(f"  Returns shape: {log_returns.shape}")
     return log_returns
+
+
+def transform_auxiliary_data(df: pd.DataFrame, transformation: str) -> pd.DataFrame:
+    """Transform non-price series with rules appropriate to their data type."""
+    numeric = df.select_dtypes(include=np.number).copy()
+    if numeric.empty:
+        return numeric
+
+    if transformation == "diff":
+        return numeric.diff().iloc[1:]
+
+    if transformation == "logdiff":
+        out = pd.DataFrame(index=numeric.index[1:])
+        for col in numeric.columns:
+            series = numeric[col]
+            if (series > 0).all():
+                out[col] = np.log(series / series.shift(1)).iloc[1:]
+            else:
+                out[col] = series.diff().iloc[1:]
+        return out
+
+    raise ValueError(f"Unknown transformation: {transformation}")
 
 
 # ---------------------------------------------------------------------------
@@ -388,13 +443,13 @@ def main():
 
     # Add FRED macro
     if "fred" in data and not data["fred"].empty:
-        fred_returns = calculate_returns(data["fred"].select_dtypes(include=np.number))
+        fred_returns = transform_auxiliary_data(data["fred"], "diff")
         combined = combined.join(fred_returns, how="left", rsuffix="_fred")
 
     # Add on-chain (normalised differences, not prices)
     if "onchain" in data and not data["onchain"].empty:
         onchain = data["onchain"].select_dtypes(include=np.number)
-        onchain_diff = np.log(onchain / onchain.shift(1)).iloc[1:]
+        onchain_diff = transform_auxiliary_data(onchain, "logdiff")
         combined = combined.join(onchain_diff, how="left")
 
     # Add Fear & Greed (level, not return — it's already a score 0-100)

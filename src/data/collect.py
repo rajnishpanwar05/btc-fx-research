@@ -19,8 +19,9 @@ Run:
 import time
 import json
 import warnings
+from io import StringIO
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -40,6 +41,11 @@ ASSETS_PATH = ROOT / "config" / "assets.yaml"
 RAW_PATH = ROOT / "data" / "raw"
 RAW_PATH.mkdir(parents=True, exist_ok=True)
 
+HTTP_HEADERS = {
+    "User-Agent": "btc-fx-research/1.0 (research pipeline contact: local-run)",
+    "Accept": "application/json,text/csv,*/*",
+}
+
 
 # ---------------------------------------------------------------------------
 # Config loader
@@ -52,6 +58,13 @@ def load_config() -> tuple[dict, dict]:
     return settings, assets
 
 
+def create_session() -> requests.Session:
+    """Create a shared HTTP session with conservative defaults."""
+    session = requests.Session()
+    session.headers.update(HTTP_HEADERS)
+    return session
+
+
 # ---------------------------------------------------------------------------
 # Yahoo Finance collector
 # ---------------------------------------------------------------------------
@@ -62,6 +75,7 @@ class YahooCollector:
         self.start = settings["data"]["start_date"]
         self.end = settings["data"]["end_date"]
         self.assets = assets
+        self.session = create_session()
 
     def _get_tickers(self) -> list[tuple[str, str, str]]:
         """Return list of (ticker, name, category) tuples."""
@@ -159,6 +173,7 @@ class FREDCollector:
         self.start = settings["data"]["start_date"]
         self.end = settings["data"]["end_date"]
         self.series = assets.get("fred", [])
+        self.session = create_session()
 
     def _fetch_series(self, series_id: str) -> pd.Series:
         """Fetch a single FRED series without API key (public CSV endpoint)."""
@@ -166,10 +181,8 @@ class FREDCollector:
         params = {
             "vintage_date": self.end,
         }
-        resp = requests.get(url, timeout=30)
+        resp = self.session.get(url, params=params, timeout=30)
         resp.raise_for_status()
-
-        from io import StringIO
         df = pd.read_csv(StringIO(resp.text), index_col=0, parse_dates=True)
         df.columns = [series_id]
         df = df[df.index >= self.start]
@@ -222,89 +235,84 @@ class CoinMetricsCollector:
 
     BASE_URL = "https://community-api.coinmetrics.io/v4"
 
-    # Metrics available on free community tier
-    FREE_METRICS = [
-        "HashRate",           # Network hash rate
-        "AdrActCnt",          # Active addresses
-        "TxCnt",              # Transaction count
-        "NVTAdj",             # NVT ratio (adjusted)
-        "SplyAct1yr",         # Supply active in last year (HODLing proxy)
-        "FlowInExNtv",        # Exchange inflow (native units)
-        "FlowOutExNtv",       # Exchange outflow (native units)
-        "CapMrktCurUSD",      # Market cap
-        "VtyDayRet30d",       # 30-day realised volatility
-    ]
+    METRIC_MAP = {
+        "HashRate": "btc_hash_rate",
+        "AdrActCnt": "btc_active_addresses",
+        "TxCnt": "btc_tx_count",
+        "NVTAdj": "btc_nvt_ratio",
+        "SplyAct1yr": "btc_supply_active_1yr",
+        "FlowInExNtv": "btc_exchange_inflow",
+        "FlowOutExNtv": "btc_exchange_outflow",
+        "CapMrktCurUSD": "btc_market_cap",
+        "VtyDayRet30d": "btc_realized_vol_30d",
+    }
 
     def __init__(self, settings: dict):
         self.start = settings["data"]["start_date"]
         self.end = settings["data"]["end_date"]
+        self.session = create_session()
 
-    def collect(self) -> pd.DataFrame:
-        """Fetch on-chain metrics for Bitcoin."""
-        logger.info("Collecting Bitcoin on-chain metrics from CoinMetrics ...")
-
-        metrics_str = ",".join(self.FREE_METRICS)
-        url = f"{self.BASE_URL}/timeseries/asset-metrics"
+    def _fetch_metric(self, metric: str) -> pd.DataFrame:
+        """Fetch a single metric so one broken field doesn't sink the source."""
         params = {
             "assets": "btc",
-            "metrics": metrics_str,
+            "metrics": metric,
             "start_time": self.start,
             "end_time": self.end,
             "frequency": "1d",
             "page_size": 10000,
         }
-
-        try:
-            resp = requests.get(url, params=params, timeout=60)
-            resp.raise_for_status()
-            data = resp.json()
-
-            rows = data.get("data", [])
-            if not rows:
-                logger.warning("CoinMetrics returned no data")
-                return pd.DataFrame()
-
-            df = pd.DataFrame(rows)
-            df["time"] = pd.to_datetime(df["time"])
-            df = df.set_index("time")
-            df.index.name = "date"
-
-            # Drop asset column
-            if "asset" in df.columns:
-                df = df.drop(columns=["asset"])
-
-            # Convert to numeric
-            for col in df.columns:
-                df[col] = pd.to_numeric(df[col], errors="coerce")
-
-            # Rename for clarity
-            rename_map = {
-                "HashRate": "btc_hash_rate",
-                "AdrActCnt": "btc_active_addresses",
-                "TxCnt": "btc_tx_count",
-                "NVTAdj": "btc_nvt_ratio",
-                "SplyAct1yr": "btc_supply_active_1yr",
-                "FlowInExNtv": "btc_exchange_inflow",
-                "FlowOutExNtv": "btc_exchange_outflow",
-                "CapMrktCurUSD": "btc_market_cap",
-                "VtyDayRet30d": "btc_realized_vol_30d",
-            }
-            df = df.rename(columns={k: v for k, v in rename_map.items() if k in df.columns})
-
-            # Net exchange flow (inflow - outflow = selling pressure)
-            if "btc_exchange_inflow" in df.columns and "btc_exchange_outflow" in df.columns:
-                df["btc_exchange_net_flow"] = (
-                    df["btc_exchange_inflow"] - df["btc_exchange_outflow"]
-                )
-
-            df.to_csv(RAW_PATH / "coinmetrics_onchain.csv")
-            logger.success(f"CoinMetrics: {len(df)} observations, "
-                           f"{len(df.columns)} metrics")
-            return df
-
-        except Exception as e:
-            logger.warning(f"CoinMetrics failed: {e} — continuing without on-chain data")
+        resp = self.session.get(f"{self.BASE_URL}/timeseries/asset-metrics", params=params, timeout=60)
+        resp.raise_for_status()
+        rows = resp.json().get("data", [])
+        if not rows:
             return pd.DataFrame()
+
+        df = pd.DataFrame(rows)
+        df["time"] = pd.to_datetime(df["time"], utc=True).dt.tz_localize(None)
+        df = df.set_index("time")
+        df.index.name = "date"
+
+        value_cols = [c for c in df.columns if c not in {"asset"}]
+        if not value_cols:
+            return pd.DataFrame()
+
+        col = value_cols[0]
+        series = pd.to_numeric(df[col], errors="coerce").rename(self.METRIC_MAP[metric])
+        return series.to_frame()
+
+    def collect(self) -> pd.DataFrame:
+        """Fetch on-chain metrics for Bitcoin."""
+        logger.info("Collecting Bitcoin on-chain metrics from CoinMetrics ...")
+        collected = []
+        failed = []
+
+        for metric in self.METRIC_MAP:
+            try:
+                metric_df = self._fetch_metric(metric)
+                if metric_df.empty:
+                    failed.append(metric)
+                else:
+                    collected.append(metric_df)
+                time.sleep(0.3)
+            except Exception as e:
+                logger.warning(f"  CoinMetrics metric {metric} failed: {e}")
+                failed.append(metric)
+
+        if not collected:
+            logger.warning("CoinMetrics failed for all requested metrics — continuing without on-chain data")
+            return pd.DataFrame()
+
+        df = pd.concat(collected, axis=1).sort_index()
+        if "btc_exchange_inflow" in df.columns and "btc_exchange_outflow" in df.columns:
+            df["btc_exchange_net_flow"] = df["btc_exchange_inflow"] - df["btc_exchange_outflow"]
+
+        df.to_csv(RAW_PATH / "coinmetrics_onchain.csv")
+        logger.success(
+            f"CoinMetrics: {len(df)} observations, {len(df.columns)} metrics "
+            f"({len(failed)} metric failures: {failed})"
+        )
+        return df
 
 
 # ---------------------------------------------------------------------------
@@ -321,15 +329,29 @@ class FearGreedCollector:
     def __init__(self, settings: dict):
         self.start = pd.Timestamp(settings["data"]["start_date"])
         self.end = pd.Timestamp(settings["data"]["end_date"])
+        self.session = create_session()
+
+    @staticmethod
+    def _parse_timestamp(value: str) -> pd.Timestamp:
+        """Handle either unix timestamps or formatted date strings."""
+        value_str = str(value).strip()
+        if value_str.isdigit():
+            return pd.to_datetime(value_str, unit="s", utc=True).tz_localize(None)
+
+        for fmt in ("%m-%d-%Y", "%m/%d/%Y", "%d-%m-%Y", "%Y-%m-%d"):
+            try:
+                return pd.to_datetime(value_str, format=fmt)
+            except ValueError:
+                continue
+        return pd.to_datetime(value_str, errors="coerce")
 
     def collect(self) -> pd.DataFrame:
         """Fetch full Fear & Greed history."""
         logger.info("Collecting Crypto Fear & Greed Index ...")
 
         try:
-            # Request max history (2000 days at a time)
-            params = {"limit": 0, "format": "json", "date_format": "us"}
-            resp = requests.get(self.API_URL, params=params, timeout=30)
+            params = {"limit": 0, "format": "json"}
+            resp = self.session.get(self.API_URL, params=params, timeout=30)
             resp.raise_for_status()
             data = resp.json()
 
@@ -339,10 +361,11 @@ class FearGreedCollector:
                 return pd.DataFrame()
 
             df = pd.DataFrame(records)
-            df["timestamp"] = pd.to_datetime(df["timestamp"], unit="s")
+            df["timestamp"] = df["timestamp"].apply(self._parse_timestamp)
             df = df.set_index("timestamp")
             df.index.name = "date"
             df = df.sort_index()
+            df = df[~df.index.isna()]
 
             df["value"] = pd.to_numeric(df["value"], errors="coerce")
             df = df[["value", "value_classification"]].rename(
@@ -424,8 +447,10 @@ class GoogleTrendsCollector:
             if "isPartial" in trends_df.columns:
                 trends_df = trends_df.drop(columns=["isPartial"])
 
-            # Resample weekly → daily (forward fill)
-            trends_df = trends_df.resample("D").interpolate(method="linear")
+            # Preserve the weekly nature of the source but align to daily.
+            # We forward-fill within the week rather than interpolate a
+            # synthetic continuous signal between weekly observations.
+            trends_df = trends_df.resample("D").ffill()
 
             trends_df.to_csv(RAW_PATH / "google_trends.csv")
             logger.success(f"Google Trends: {len(trends_df)} daily observations, "

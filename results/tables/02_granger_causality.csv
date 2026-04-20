@@ -1,0 +1,15 @@
+fx_pair,best_lag,p_value,granger_causes_btc
+EUR/USD,3,0.0482,False
+GBP/USD,5,0.2934,False
+USD/JPY,3,0.2719,False
+USD/CHF,8,0.02,False
+USD/BRL,3,0.6509,False
+USD/ZAR,10,0.1307,False
+USD/TRY,8,0.0355,False
+USD/INR,2,0.3418,False
+USD/MXN,1,0.3238,False
+USD/RUB,1,0.1617,False
+AUD/USD,2,0.4303,False
+USD/CAD,10,0.0321,False
+USD/NOK,2,0.0158,False
+NZD/USD,2,0.2798,False

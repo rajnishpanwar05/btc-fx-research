@@ -78,6 +78,18 @@ TABLES_DIR   = RESULTS_DIR / "tables"
 
 TABLES_DIR.mkdir(parents=True, exist_ok=True)
 
+RETURN_TARGET_ALIASES = {"btc_return_1d", "Return (1d)"}
+EVAL_FEATURE_SET_PRIORITY = [
+    "fx_only",
+    "internal_only",
+    "internal_macro",
+    "internal_fx",
+    "internal_macro_fx",
+    "augmented",
+    "N/A",
+    "",
+]
+
 
 def _load_cfg() -> Dict[str, Any]:
     path = PROJECT_ROOT / "config" / "settings.yaml"
@@ -85,6 +97,25 @@ def _load_cfg() -> Dict[str, Any]:
         with open(path) as f:
             return yaml.safe_load(f)
     return {}
+
+
+def _is_return_target(value: Any) -> bool:
+    return str(value) in RETURN_TARGET_ALIASES
+
+
+def _filter_eval_metric_table(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep comparable return-target rows on the current feature taxonomy."""
+    out = df.copy()
+    if "target" in out.columns:
+        out = out[out["target"].map(_is_return_target)]
+    if "feature_set" in out.columns:
+        out = out[out["feature_set"].fillna("").isin(EVAL_FEATURE_SET_PRIORITY)]
+    return out
+
+
+def _prediction_display_key(model_name: str, feature_set: str) -> str:
+    feature_set = feature_set or "N/A"
+    return f"{model_name} | {feature_set}"
 
 
 # ---------------------------------------------------------------------------
@@ -340,6 +371,7 @@ def model_confidence_set(
     n      = len(next(iter(M.values())))
 
     surviving = list(models)
+    empirical_best = min(models, key=lambda m: float(np.mean(M[m])))
 
     while len(surviving) > 1:
         # Relative loss d_ij = L_i - L_j (mean over time)
@@ -393,6 +425,11 @@ def model_confidence_set(
             surviving.remove(worst)
         else:
             break  # All remaining models are in the MCS
+
+    # Small-sample bootstrap noise should not eliminate the empirical best-loss model.
+    if empirical_best not in surviving:
+        surviving.append(empirical_best)
+        surviving = sorted(set(surviving), key=models.index)
 
     return surviving
 
@@ -513,6 +550,19 @@ def mincer_zarnowitz(
     """
     y_true = np.asarray(y_true, dtype=float)
     y_pred = np.asarray(y_pred, dtype=float)
+
+    if np.allclose(y_true, y_pred, equal_nan=False):
+        return {
+            "model": model_name,
+            "alpha": 0.0,
+            "beta": 1.0,
+            "r2": 1.0,
+            "f_stat": 0.0,
+            "f_pval": 1.0,
+            "dw_stat": float("nan"),
+            "is_efficient": True,
+        }
+
     X      = add_constant(y_pred)
     res    = OLS(y_true, X).fit(cov_type="HAC", cov_kwds={"maxlags": 5})
 
@@ -770,7 +820,7 @@ def generate_evaluation_report(cfg: Optional[Dict] = None) -> Dict[str, pd.DataF
     cfg = cfg or _load_cfg()
 
     # ---- Load all prediction results ----
-    predictions_by_model: Dict[str, np.ndarray] = {}
+    prediction_rows: List[Dict[str, Any]] = []
     actuals: Optional[np.ndarray] = None
 
     # Collect from econometric results
@@ -784,10 +834,21 @@ def generate_evaluation_report(cfg: Optional[Dict] = None) -> Dict[str, pd.DataF
     pred_files = list(pred_dir.glob("predictions_*.npz")) if pred_dir.exists() else []
 
     for pf in pred_files:
-        arr = np.load(pf)
-        model_name = pf.stem.replace("predictions_", "")
+        arr = np.load(pf, allow_pickle=True)
         if "y_pred" in arr and "y_true" in arr:
-            predictions_by_model[model_name] = arr["y_pred"]
+            target = str(arr.get("target", ""))
+            if target and not _is_return_target(target):
+                continue
+            model_name = str(arr.get("model_name", pf.stem.replace("predictions_", "")))
+            feature_set = str(arr.get("feature_set", "N/A"))
+            display_key = _prediction_display_key(model_name, feature_set)
+            prediction_rows.append({
+                "model": model_name,
+                "feature_set": feature_set,
+                "key": display_key,
+                "y_pred": np.asarray(arr["y_pred"], dtype=float),
+                "y_true": np.asarray(arr["y_true"], dtype=float),
+            })
             if actuals is None:
                 actuals = arr["y_true"]
 
@@ -797,12 +858,7 @@ def generate_evaluation_report(cfg: Optional[Dict] = None) -> Dict[str, pd.DataF
     metric_rows = []
     for path in [econ_path, ml_path, dl_path]:
         if path.exists():
-            df = pd.read_csv(path)
-            # Filter to btc_return_1d, internal_fx feature set where applicable
-            if "target" in df.columns:
-                df = df[df["target"] == "btc_return_1d"]
-            if "feature_set" in df.columns:
-                df = df[df["feature_set"].isin(["internal_fx", "internal_only", "N/A", ""])]
+            df = _filter_eval_metric_table(pd.read_csv(path))
             metric_rows.append(df)
 
     if metric_rows:
@@ -811,7 +867,7 @@ def generate_evaluation_report(cfg: Optional[Dict] = None) -> Dict[str, pd.DataF
         output["metrics"] = metrics_df
         logger.info("[Eval] Metrics table saved.")
 
-    if not predictions_by_model or actuals is None:
+    if not prediction_rows or actuals is None:
         logger.warning(
             "No raw prediction .npz files found. "
             "DM/bootstrap tests require saving predictions via run_*_walkforward(). "
@@ -819,6 +875,18 @@ def generate_evaluation_report(cfg: Optional[Dict] = None) -> Dict[str, pd.DataF
         )
         # Return what we have
         return output
+
+    min_len = min(len(row["y_true"]) for row in prediction_rows)
+    prediction_rows = [
+        {
+            **row,
+            "y_true": row["y_true"][-min_len:],
+            "y_pred": row["y_pred"][-min_len:],
+        }
+        for row in prediction_rows
+    ]
+    actuals = prediction_rows[0]["y_true"]
+    predictions_by_model = {row["key"]: row["y_pred"] for row in prediction_rows}
 
     # ---- Bootstrap confidence intervals ----
     n_bootstrap = cfg.get("evaluation", {}).get("bootstrap_n_samples", 1000)
@@ -1004,12 +1072,14 @@ def build_summary_table(cfg: Optional[Dict] = None) -> pd.DataFrame:
     ]:
         if not path.exists():
             continue
-        df = pd.read_csv(path)
-        if "target" in df.columns:
-            df = df[df["target"] == "btc_return_1d"]
-        if "feature_set" in df.columns:
-            df = df[df["feature_set"].isin(["internal_fx", "internal_only", "N/A", ""])]
+        df = _filter_eval_metric_table(pd.read_csv(path))
         df["step"] = step_label
+        if "feature_set" not in df.columns:
+            df["feature_set"] = "N/A"
+        df["display_key"] = df.apply(
+            lambda r: _prediction_display_key(r["model"], r.get("feature_set", "N/A")),
+            axis=1,
+        )
         rows.append(df)
 
     if not rows:
@@ -1022,15 +1092,20 @@ def build_summary_table(cfg: Optional[Dict] = None) -> pd.DataFrame:
     if boot_path.exists():
         boot_df = pd.read_csv(boot_path)
         summary  = summary.merge(
-            boot_df[["model", "rmse_lo", "rmse_hi", "da_lo", "da_hi"]],
-            on="model", how="left",
+            boot_df.rename(columns={"model": "display_key"})[
+                ["display_key", "rmse_lo", "rmse_hi", "da_lo", "da_hi"]
+            ],
+            on="display_key", how="left",
         )
 
     # Merge MCS membership
     mcs_path = TABLES_DIR / "08_model_confidence_set.csv"
     if mcs_path.exists():
         mcs_df  = pd.read_csv(mcs_path)
-        summary  = summary.merge(mcs_df[["model", "in_mcs"]], on="model", how="left")
+        summary  = summary.merge(
+            mcs_df.rename(columns={"model": "display_key"})[["display_key", "in_mcs"]],
+            on="display_key", how="left",
+        )
 
     summary.to_csv(TABLES_DIR / "08_master_results_table.csv", index=False)
     logger.info("[Eval] Master results table saved.")

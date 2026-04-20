@@ -1,0 +1,63 @@
+============================================================
+DATA QUALITY REPORT
+Generated: 2026-04-19 13:12:28
+============================================================
+
+PRICE DATA SUMMARY
+----------------------------------------
+  Assets: 21
+  Date range: 2017-01-01 → 2025-12-31
+  Observations: 3,287
+  Missing values: 26
+
+RETURNS SUMMARY
+----------------------------------------
+  Assets: 21
+  Observations: 3,286
+  Bitcoin                         mean=0.0015  std=0.0348  skew=-0.02  kurt=3.48
+  EUR/USD                         mean=0.0000  std=0.0037  skew=0.10  kurt=2.73
+  GBP/USD                         mean=0.0000  std=0.0044  skew=-0.03  kurt=3.00
+  USD/JPY                         mean=0.0001  std=0.0045  skew=-0.09  kurt=3.67
+  USD/CHF                         mean=-0.0001  std=0.0037  skew=-0.22  kurt=2.77
+  USD/BRL                         mean=0.0001  std=0.0082  skew=0.06  kurt=3.14
+  USD/ZAR                         mean=0.0001  std=0.0077  skew=0.33  kurt=2.43
+  USD/TRY                         mean=0.0008  std=0.0068  skew=0.61  kurt=9.44
+  USD/INR                         mean=0.0001  std=0.0029  skew=0.13  kurt=4.04
+  USD/MXN                         mean=-0.0001  std=0.0062  skew=0.31  kurt=3.73
+  USD/RUB                         mean=0.0001  std=0.0142  skew=3.49  kurt=100.48
+  AUD/USD                         mean=-0.0000  std=0.0050  skew=-0.02  kurt=2.67
+  USD/CAD                         mean=0.0000  std=0.0035  skew=-0.01  kurt=3.40
+  USD/NOK                         mean=0.0000  std=0.0063  skew=0.16  kurt=7.69
+  NZD/USD                         mean=-0.0000  std=0.0051  skew=-0.06  kurt=2.45
+  Gold                            mean=0.0005  std=0.0075  skew=-0.07  kurt=3.67
+  WTI Oil                         mean=0.0000  std=0.0188  skew=-0.55  kurt=4.93
+  S&P 500                         mean=0.0004  std=0.0085  skew=-0.34  kurt=5.88
+  VIX                             mean=-0.0016  std=0.0595  skew=0.52  kurt=4.44
+  DXY                             mean=0.0000  std=0.0034  skew=-0.01  kurt=2.96
+  US 10Y Yield                    mean=0.0001  std=0.0200  skew=-0.13  kurt=6.32
+
+STATIONARITY TESTS (ADF + KPSS)
+----------------------------------------
+  Bitcoin                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  EUR/USD                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  GBP/USD                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  USD/JPY                         ADF p=0.000  KPSS p=0.072  ✓ STATIONARY
+  USD/CHF                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  USD/BRL                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  USD/ZAR                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  USD/TRY                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  USD/INR                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  USD/MXN                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  USD/RUB                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  AUD/USD                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  USD/CAD                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  USD/NOK                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  NZD/USD                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  Gold                            ADF p=0.000  KPSS p=0.019  ✗ NON-STATIONARY
+  WTI Oil                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  S&P 500                         ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  VIX                             ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  DXY                             ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+  US 10Y Yield                    ADF p=0.000  KPSS p=0.100  ✓ STATIONARY
+
+============================================================

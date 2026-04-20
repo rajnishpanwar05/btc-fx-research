@@ -36,6 +36,7 @@ Run:
 import warnings
 import json
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -65,6 +66,24 @@ RESULTS_M   = ROOT / "results" / "models"
 RESULTS_T.mkdir(parents=True, exist_ok=True)
 RESULTS_M.mkdir(parents=True, exist_ok=True)
 
+FEATURE_SET_CONFIGS = [
+    ("internal_only", "Internal only"),
+    ("macro_only", "Macro only"),
+    ("fx_only", "FX only"),
+    ("macro_fx", "Macro + FX"),
+    ("internal_macro", "Internal + Macro"),
+    ("internal_fx", "Internal + FX"),
+    ("internal_macro_fx", "Internal + Macro + FX"),
+    ("augmented", "Augmented"),
+]
+
+TARGET_CONFIGS = [
+    ("btc_return_1d", "return", "Return (1d)"),
+    ("btc_vol_1d_fwd", "volatility", "Volatility (1d)"),
+    ("btc_vol_7d_fwd", "volatility", "Volatility (7d)"),
+    ("btc_vol_30d_fwd", "volatility", "Volatility (30d)"),
+]
+
 
 # ---------------------------------------------------------------------------
 # Config
@@ -72,6 +91,94 @@ RESULTS_M.mkdir(parents=True, exist_ok=True)
 def load_config() -> dict:
     with open(CONFIG_PATH) as f:
         return yaml.safe_load(f)
+
+
+def load_feature_bundle(fs_name: str) -> Optional[tuple[pd.DataFrame, pd.DataFrame, list[str]]]:
+    """Load train/test splits and feature names for a processed feature set."""
+    train_path = PROCESSED / f"{fs_name}_train.csv"
+    test_path = PROCESSED / f"{fs_name}_test.csv"
+    feat_path = PROCESSED / f"{fs_name}_feature_names.csv"
+
+    if not (train_path.exists() and test_path.exists() and feat_path.exists()):
+        return None
+
+    train = pd.read_csv(train_path, index_col=0, parse_dates=True)
+    test = pd.read_csv(test_path, index_col=0, parse_dates=True)
+    feat_names = pd.read_csv(feat_path)["feature"].tolist()
+    feat_names = [f for f in feat_names if f in train.columns]
+    return train, test, feat_names
+
+
+def evaluate_on_holdout(
+    y_true: pd.Series,
+    y_pred: pd.Series,
+    eval_index: pd.Index,
+    target_type: str,
+) -> dict:
+    """Compute metrics only on the explicit holdout window."""
+    y_eval = y_true.reindex(eval_index)
+    pred_eval = y_pred.reindex(eval_index)
+    return compute_metrics(y_eval.values, pred_eval.values, target_type)
+
+
+def save_prediction_artifact(
+    model_name: str,
+    feature_set: str,
+    target_col: str,
+    y_true: pd.Series,
+    y_pred: pd.Series,
+    eval_index: pd.Index,
+) -> None:
+    """Persist holdout predictions for downstream statistical evaluation."""
+    slug = f"econ_{model_name}_{feature_set}_{target_col}".lower()
+    slug = slug.replace(" ", "_").replace("+", "plus").replace("(", "").replace(")", "")
+    out_path = RESULTS_M / f"predictions_{slug}.npz"
+
+    y_eval = y_true.reindex(eval_index)
+    pred_eval = y_pred.reindex(eval_index)
+    mask = np.isfinite(y_eval.values) & np.isfinite(pred_eval.values)
+    if mask.sum() < 5:
+        return
+
+    np.savez(
+        out_path,
+        y_true=y_eval.values[mask],
+        y_pred=pred_eval.values[mask],
+        dates=y_eval.index.astype(str).values[mask],
+        model_name=model_name,
+        feature_set=feature_set,
+        target=target_col,
+    )
+
+
+def select_compact_exog_columns(feat_names: list[str], limit: int = 12) -> list[str]:
+    """
+    Choose a compact lagged exogenous design for ARIMAX/VAR-style models.
+    Prefer lagged macro/FX/internal level signals and regime dummies.
+    """
+    priorities = [
+        ("EXT_MACRO_", "_lag1"),
+        ("EXT_FX_", "_lag1"),
+        ("INT_", "_lag1"),
+        ("REGIME_", None),
+        ("EXT_SENT_", "_lag1"),
+        ("EXT_ONCHAIN_", "_lag1"),
+        ("EXT_EM_", None),
+    ]
+    selected: list[str] = []
+
+    for prefix, suffix in priorities:
+        matches = [
+            c for c in feat_names
+            if c.startswith(prefix) and (suffix is None or c.endswith(suffix))
+        ]
+        for col in matches:
+            if col not in selected:
+                selected.append(col)
+            if len(selected) >= limit:
+                return selected
+
+    return selected[:limit]
 
 
 # ---------------------------------------------------------------------------
@@ -434,41 +541,20 @@ def evaluate_all_models(cfg: dict) -> pd.DataFrame:
 
     all_results = []
 
-    # Target configurations
-    target_configs = [
-        ("btc_return_1d",   "return",     "Return (1d)"),
-        ("btc_vol_1d_fwd",  "volatility", "Volatility (1d)"),
-        ("btc_vol_7d_fwd",  "volatility", "Volatility (7d)"),
-        ("btc_vol_30d_fwd", "volatility", "Volatility (30d)"),
-    ]
-
-    # Feature set configs for econometric models
-    feature_set_configs = [
-        ("internal_only", "Internal only"),
-        ("fx_only",       "FX only"),
-        ("internal_fx",   "Internal + FX"),
-    ]
-
-    for fs_name, fs_label in feature_set_configs:
-        train_path = PROCESSED / f"{fs_name}_train.csv"
-        test_path  = PROCESSED / f"{fs_name}_test.csv"
-
-        if not train_path.exists():
+    for fs_name, fs_label in FEATURE_SET_CONFIGS:
+        bundle = load_feature_bundle(fs_name)
+        if bundle is None:
             logger.warning(f"Feature set {fs_name} not found — skipping")
             continue
 
-        train = pd.read_csv(train_path, index_col=0, parse_dates=True)
-        test  = pd.read_csv(test_path,  index_col=0, parse_dates=True)
-        feat_names = pd.read_csv(
-            PROCESSED / f"{fs_name}_feature_names.csv"
-        )["feature"].tolist()
-        feat_names = [f for f in feat_names if f in train.columns]
+        train, test, feat_names = bundle
 
         # Combine for walk-forward (train then test, sequential)
         full_data = pd.concat([train, test]).sort_index()
         full_data = full_data[~full_data.index.duplicated(keep="first")]
+        eval_index = test.index
 
-        for target_col, target_type, target_label in target_configs:
+        for target_col, target_type, target_label in TARGET_CONFIGS:
             if target_col not in full_data.columns:
                 continue
 
@@ -479,8 +565,9 @@ def evaluate_all_models(cfg: dict) -> pd.DataFrame:
 
             # ── 1. Naive baseline ──────────────────────────────────────────
             naive_pred = y.shift(1)
-            m = compute_metrics(y.values, naive_pred.values, target_type)
+            m = evaluate_on_holdout(y, naive_pred, eval_index, target_type)
             if m:
+                save_prediction_artifact("Naive", fs_name, target_col, y, naive_pred, eval_index)
                 all_results.append({
                     "model": "Naive", "feature_set": fs_label,
                     "target": target_label, **m
@@ -488,8 +575,9 @@ def evaluate_all_models(cfg: dict) -> pd.DataFrame:
 
             # ── 2. Historical Mean ─────────────────────────────────────────
             hm_pred = y.shift(1).rolling(252, min_periods=30).mean()
-            m = compute_metrics(y.values, hm_pred.values, target_type)
+            m = evaluate_on_holdout(y, hm_pred, eval_index, target_type)
             if m:
+                save_prediction_artifact("Historical Mean", fs_name, target_col, y, hm_pred, eval_index)
                 all_results.append({
                     "model": "Historical Mean", "feature_set": fs_label,
                     "target": target_label, **m
@@ -498,8 +586,9 @@ def evaluate_all_models(cfg: dict) -> pd.DataFrame:
             # ── 3. Random Walk (zero) ──────────────────────────────────────
             if target_type == "return":
                 rw_pred = pd.Series(0.0, index=y.index)
-                m = compute_metrics(y.values, rw_pred.values, target_type)
+                m = evaluate_on_holdout(y, rw_pred, eval_index, target_type)
                 if m:
+                    save_prediction_artifact("Random Walk", fs_name, target_col, y, rw_pred, eval_index)
                     all_results.append({
                         "model": "Random Walk", "feature_set": fs_label,
                         "target": target_label, **m
@@ -508,8 +597,9 @@ def evaluate_all_models(cfg: dict) -> pd.DataFrame:
             # ── 4. ARIMA ───────────────────────────────────────────────────
             try:
                 arima_pred = run_arima_walkforward(y, cfg)
-                m = compute_metrics(y.values, arima_pred.values, target_type)
+                m = evaluate_on_holdout(y, arima_pred, eval_index, target_type)
                 if m:
+                    save_prediction_artifact("ARIMA(5,0,0)", fs_name, target_col, y, arima_pred, eval_index)
                     all_results.append({
                         "model": "ARIMA(5,0,0)", "feature_set": fs_label,
                         "target": target_label, **m
@@ -522,8 +612,9 @@ def evaluate_all_models(cfg: dict) -> pd.DataFrame:
                 btc_ret = full_data.get("btc_return_1d", y.shift(1))
                 try:
                     garch_pred = run_garch_walkforward(btc_ret.fillna(0), cfg)
-                    m = compute_metrics(y.values, garch_pred.values, target_type)
+                    m = evaluate_on_holdout(y, garch_pred, eval_index, target_type)
                     if m:
+                        save_prediction_artifact("GARCH(1,1)", fs_name, target_col, y, garch_pred, eval_index)
                         all_results.append({
                             "model": "GARCH(1,1)", "feature_set": fs_label,
                             "target": target_label, **m
@@ -532,15 +623,16 @@ def evaluate_all_models(cfg: dict) -> pd.DataFrame:
                     logger.warning(f"GARCH failed: {e}")
 
             # ── 6. Ridge ───────────────────────────────────────────────────
-            X_clean = X.copy().ffill().bfill().fillna(0)
+            X_clean = X.copy().ffill().fillna(0)
             try:
                 ridge_pred = run_linear_walkforward(
                     X_clean, y,
                     Ridge, {"alpha": 1.0, "max_iter": 1000},
                     cfg, "ridge"
                 )
-                m = compute_metrics(y.values, ridge_pred.values, target_type)
+                m = evaluate_on_holdout(y, ridge_pred, eval_index, target_type)
                 if m:
+                    save_prediction_artifact("Ridge", fs_name, target_col, y, ridge_pred, eval_index)
                     all_results.append({
                         "model": "Ridge", "feature_set": fs_label,
                         "target": target_label, **m
@@ -555,8 +647,9 @@ def evaluate_all_models(cfg: dict) -> pd.DataFrame:
                     Lasso, {"alpha": 0.001, "max_iter": 5000},
                     cfg, "lasso"
                 )
-                m = compute_metrics(y.values, lasso_pred.values, target_type)
+                m = evaluate_on_holdout(y, lasso_pred, eval_index, target_type)
                 if m:
+                    save_prediction_artifact("Lasso", fs_name, target_col, y, lasso_pred, eval_index)
                     all_results.append({
                         "model": "Lasso", "feature_set": fs_label,
                         "target": target_label, **m
@@ -571,8 +664,9 @@ def evaluate_all_models(cfg: dict) -> pd.DataFrame:
                     ElasticNet, {"alpha": 0.001, "l1_ratio": 0.5, "max_iter": 5000},
                     cfg, "elasticnet"
                 )
-                m = compute_metrics(y.values, enet_pred.values, target_type)
+                m = evaluate_on_holdout(y, enet_pred, eval_index, target_type)
                 if m:
+                    save_prediction_artifact("ElasticNet", fs_name, target_col, y, enet_pred, eval_index)
                     all_results.append({
                         "model": "ElasticNet", "feature_set": fs_label,
                         "target": target_label, **m
@@ -580,21 +674,42 @@ def evaluate_all_models(cfg: dict) -> pd.DataFrame:
             except Exception as e:
                 logger.warning(f"ElasticNet failed: {e}")
 
-            # ── 9. ARIMAX (FX features only, for fx_only + internal_fx) ───
-            if fs_name in ["fx_only", "internal_fx"]:
-                fx_cols = [c for c in feat_names if "FX" in c and "lag1" in c][:10]
-                if len(fx_cols) >= 2:
-                    X_fx = X_clean[fx_cols].fillna(0)
+            # ── 9. ARIMAX (compact exogenous benchmark) ───────────────────
+            compact_cols = select_compact_exog_columns(feat_names)
+            if len(compact_cols) >= 2:
+                X_exog = X_clean[compact_cols].fillna(0)
+                try:
+                    arimax_pred = run_arimax_walkforward(y, X_exog, cfg)
+                    m = evaluate_on_holdout(y, arimax_pred, eval_index, target_type)
+                    if m:
+                        save_prediction_artifact("ARIMAX", fs_name, target_col, y, arimax_pred, eval_index)
+                        all_results.append({
+                            "model": "ARIMAX", "feature_set": fs_label,
+                            "target": target_label, **m
+                        })
+                except Exception as e:
+                    logger.warning(f"ARIMAX failed: {e}")
+
+            # ── 10. VAR (small multivariate system, return target only) ───
+            if target_col == "btc_return_1d":
+                compact_cols = [c for c in select_compact_exog_columns(feat_names, limit=6) if c in X_clean.columns]
+                if len(compact_cols) >= 2:
+                    var_data = pd.concat(
+                        [y.rename(target_col), X_clean[compact_cols]],
+                        axis=1
+                    ).ffill().dropna()
                     try:
-                        arimax_pred = run_arimax_walkforward(y, X_fx, cfg)
-                        m = compute_metrics(y.values, arimax_pred.values, target_type)
+                        var_pred = run_var_walkforward(var_data, target_col, cfg)
+                        var_pred = var_pred.reindex(y.index)
+                        m = evaluate_on_holdout(y, var_pred, eval_index, target_type)
                         if m:
+                            save_prediction_artifact("VAR", fs_name, target_col, y, var_pred, eval_index)
                             all_results.append({
-                                "model": "ARIMAX", "feature_set": fs_label,
+                                "model": "VAR", "feature_set": fs_label,
                                 "target": target_label, **m
                             })
                     except Exception as e:
-                        logger.warning(f"ARIMAX failed: {e}")
+                        logger.warning(f"VAR failed: {e}")
 
     results_df = pd.DataFrame(all_results)
     return results_df
@@ -609,19 +724,21 @@ def run_lasso_feature_selection(cfg: dict) -> dict:
     Shows which FX features survive L1 regularisation.
     Key analysis for BoE report: which FX pairs matter most?
     """
-    logger.info("Running Lasso feature selection on full feature set ...")
+    logger.info("Running Lasso feature selection on richest available feature set ...")
 
     results = {}
-    train_path = PROCESSED / "full_train_scaled.csv"
-    feat_path  = PROCESSED / "full_feature_names.csv"
+    selected_fs = None
+    for candidate in ["augmented", "internal_macro_fx", "internal_fx"]:
+        bundle = load_feature_bundle(candidate)
+        if bundle is not None:
+            train, _, feat_names = bundle
+            selected_fs = candidate
+            break
 
-    if not train_path.exists():
-        logger.warning("Full feature set not found")
+    if selected_fs is None:
+        logger.warning("No feature set available for Lasso feature selection")
         return results
-
-    train      = pd.read_csv(train_path, index_col=0, parse_dates=True)
-    feat_names = pd.read_csv(feat_path)["feature"].tolist()
-    feat_names = [f for f in feat_names if f in train.columns]
+    logger.info(f"Using {selected_fs} for Lasso feature selection")
 
     for target_col, target_label in [
         ("btc_return_1d",  "return"),
@@ -663,6 +780,7 @@ def run_lasso_feature_selection(cfg: dict) -> dict:
         )
 
         results[target_label] = {
+            "feature_set": selected_fs,
             "alpha": lasso.alpha_,
             "n_selected": len(coef_df),
             "n_total":    len(feat_names),
@@ -732,24 +850,32 @@ def main():
         logger.info(f"  Best DA:   {best_da['model']:20s} "
                     f"({best_da['feature_set']}) → {best_da['da']:.2f}%")
 
-    # Key finding: does FX add value?
+    # Key finding: does each information block add value?
     logger.info("")
-    logger.info("KEY FINDING — Does FX add value beyond internal baseline?")
-    logger.info("-" * 55)
+    logger.info("KEY FINDING — Incremental value by information block")
+    logger.info("-" * 52)
+
+    comparisons = [
+        ("Internal only", "Internal + Macro", "Macro uplift"),
+        ("Internal only", "Internal + FX", "FX uplift"),
+        ("Internal + Macro + FX", "Augmented", "Auxiliary uplift"),
+    ]
 
     for target in ["Return (1d)", "Volatility (1d)"]:
         sub = results_df[results_df["target"] == target]
-
-        int_models = sub[sub["feature_set"] == "Internal only"]
-        ifx_models = sub[sub["feature_set"] == "Internal + FX"]
-
-        if not int_models.empty and not ifx_models.empty:
-            best_int = int_models["rmse"].min()
-            best_ifx = ifx_models["rmse"].min()
-            improvement = (best_int - best_ifx) / best_int * 100
-            logger.info(f"  {target}: Internal RMSE={best_int:.6f} | "
-                        f"Internal+FX RMSE={best_ifx:.6f} | "
-                        f"FX improvement: {improvement:+.2f}%")
+        logger.info(f"  {target}:")
+        for base_label, aug_label, desc in comparisons:
+            base = sub[sub["feature_set"] == base_label]
+            aug = sub[sub["feature_set"] == aug_label]
+            if base.empty or aug.empty:
+                continue
+            best_base = base["rmse"].min()
+            best_aug = aug["rmse"].min()
+            improvement = (best_base - best_aug) / best_base * 100
+            logger.info(
+                f"    {desc}: {base_label}={best_base:.6f} | "
+                f"{aug_label}={best_aug:.6f} | change={improvement:+.2f}%"
+            )
 
     logger.info("")
     logger.success("Econometric models complete.")

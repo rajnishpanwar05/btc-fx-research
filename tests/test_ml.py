@@ -36,6 +36,9 @@ from src.models.ml import (
     build_stacking_ensemble,
     optimise_hyperparams,
     run_ml_walkforward,
+    _walkforward_cfg,
+    load_aligned_feature_target_data,
+    preferred_feature_sets_for_target,
 )
 
 
@@ -204,6 +207,30 @@ class TestWalkForwardML:
         y_true, y_pred = run_ml_walkforward(X, y, "rf", "regression", cfg, params)
         # Verify that the first prediction index is >= initial_train_size
         assert len(y_true) <= n - 200
+
+
+class TestProcessedDataHelpers:
+
+    def test_preferred_feature_sets_are_target_specific(self):
+        ret_sets = preferred_feature_sets_for_target("btc_return_1d")
+        vol_sets = preferred_feature_sets_for_target("btc_vol_1d_fwd")
+        assert ret_sets[0] == "fx_only"
+        assert vol_sets[0] == "internal_only"
+
+    def test_walkforward_cfg_normalizes_legacy_shape(self):
+        cfg = {"walk_forward": {"initial_train_size": 200, "step_size": 10}}
+        out = _walkforward_cfg(cfg)
+        assert out["models"]["walkforward"]["initial_train_size"] == 200
+        assert out["models"]["walkforward"]["step_size"] == 10
+
+    def test_load_aligned_feature_target_data_reads_processed_artifacts(self):
+        X_train, y_train, X_test, y_test = load_aligned_feature_target_data(
+            "internal_only", "btc_return_1d"
+        )
+        assert len(X_train) == len(y_train)
+        assert len(X_test) == len(y_test)
+        assert len(X_train.columns) > 0
+        assert X_train.index.is_monotonic_increasing
 
 
 # ---------------------------------------------------------------------------

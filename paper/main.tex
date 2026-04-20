@@ -1,0 +1,374 @@
+% ============================================================
+%  Foreign Exchange Signals and Bitcoin Price Prediction
+%  Rajnish Panwar  |  Bayes Business School  |  2025
+% ============================================================
+\documentclass[11pt,a4paper]{report}
+
+% --- Encoding & Fonts ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+
+% --- Geometry ---
+\usepackage[top=1.15in, bottom=1.15in, left=1.1in, right=1.1in]{geometry}
+
+% --- Typography ---
+\usepackage{setspace}
+\usepackage{parskip}
+\setstretch{1.2}
+\setlength{\parskip}{6pt}
+
+% --- Tables & Figures ---
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{float}
+\usepackage{caption}
+\captionsetup{font=small, labelfont=bf, labelsep=period, skip=6pt}
+
+% --- Lists ---
+\usepackage{enumitem}
+\setlist[itemize]{noitemsep, topsep=4pt, leftmargin=1.4em}
+
+% --- Math ---
+\usepackage{amsmath}
+
+% --- Colours ---
+\usepackage{xcolor}
+\definecolor{navyblue}{RGB}{10,45,90}
+\definecolor{midgray}{RGB}{110,110,110}
+\definecolor{lightgray}{RGB}{220,220,220}
+
+% --- Section / Chapter headings ---
+\usepackage{titlesec}
+
+% Chapter: numbered chapters get "1  Introduction" with a rule
+\titleformat{\chapter}[block]
+  {\normalfont\large\bfseries\color{navyblue}}
+  {\thechapter}{0.6em}{}
+  [\vspace{3pt}{\color{navyblue}\rule{\linewidth}{0.8pt}}]
+\titlespacing{\chapter}{0pt}{12pt}{14pt}
+
+% Starred chapters (Abstract, Acknowledgement, etc.)
+\titleformat{name=\chapter,numberless}[block]
+  {\normalfont\large\bfseries\color{navyblue}}
+  {}{0em}{}
+  [\vspace{3pt}{\color{navyblue}\rule{\linewidth}{0.8pt}}]
+\titlespacing{name=\chapter,numberless}{0pt}{12pt}{14pt}
+
+\titleformat{\section}
+  {\normalfont\normalsize\bfseries\color{navyblue}}
+  {\thesection}{0.5em}{}
+\titlespacing{\section}{0pt}{10pt}{4pt}
+
+\titleformat{\subsection}
+  {\normalfont\normalsize\bfseries}
+  {\thesubsection}{0.5em}{}
+\titlespacing{\subsection}{0pt}{8pt}{3pt}
+
+% --- No blank pages between chapters ---
+\let\cleardoublepage\clearpage
+
+% --- Headers & Footers ---
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{midgray}\textit{Rajnish Panwar \textemdash\ Bayes Business School}}
+\fancyhead[R]{\small\color{midgray}\textit{FX Signals \& Bitcoin Prediction}}
+\fancyfoot[C]{\small\color{midgray}\thepage}
+\renewcommand{\headrulewidth}{0.35pt}
+\renewcommand{\headrule}{{\color{lightgray}\hrule width\headwidth height\headrulewidth}}
+
+% Plain style for chapter-opening pages
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyfoot[C]{\small\color{midgray}\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+}
+
+% --- Hyperlinks ---
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=navyblue,
+    urlcolor=navyblue,
+    citecolor=navyblue,
+    pdftitle={Foreign Exchange Signals and Bitcoin Price Prediction},
+    pdfauthor={Rajnish Panwar},
+    pdfsubject={MSc Business Analytics Applied Research Project},
+    bookmarksnumbered=true
+}
+
+% ============================================================
+\begin{document}
+
+% ---- TITLE PAGE --------------------------------------------------------
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{center}
+
+\vspace*{0.6cm}
+{\small\scshape\color{navyblue} Bayes Business School \textemdash\ City, University of London}\\[0.2cm]
+{\small\color{midgray} MSc Business Analytics \textemdash\ Applied Research Project (SMM799)}
+
+\vspace{1.4cm}
+{\color{navyblue}\rule{0.82\linewidth}{1.2pt}}\\[0.55cm]
+
+{\LARGE\bfseries\color{navyblue}
+  Foreign Exchange Signals\\[0.35cm]
+  and Bitcoin Price Prediction:\\[0.35cm]
+  A Comparative Machine Learning Approach
+}\\[0.55cm]
+{\color{navyblue}\rule{0.82\linewidth}{1.2pt}}
+
+\vspace{1.8cm}
+
+{\normalsize\color{midgray} by}\\[0.5cm]
+{\large\itshape Rajnish Panwar}\\[0.25cm]
+{\small MSc Business Analytics \quad|\quad Student ID: 240009092}
+
+\vspace{1.6cm}
+
+\begin{tabular}{rl}
+  {\small\color{midgray} Supervisor:}         & {\small Dr.\ Yijun Wang} \\[4pt]
+  {\small\color{midgray} Industry Partner:}   & {\small Bank of England} \\[4pt]
+  {\small\color{midgray} Submission Date:}    & {\small 12\textsuperscript{th} December 2025} \\
+\end{tabular}
+
+\vfill
+
+{\color{lightgray}\rule{0.5\linewidth}{0.5pt}}\\[0.4cm]
+{\footnotesize\color{midgray}
+  An applied research project submitted in partial fulfilment of the requirements for the\\
+  degree of Master of Science in Business Analytics,\\
+  Bayes Business School, City, University of London.
+}
+
+\end{center}
+\end{titlepage}
+
+% ---- FRONT MATTER ------------------------------------------------------
+\pagenumbering{roman}
+\setcounter{page}{2}
+
+% Abstract
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+This project examines whether prior changes in major and emerging-market exchange rates contain predictive information for subsequent Bitcoin dynamics. The original brief emphasised Bitcoin price prediction from FX. After rebuilding the data pipeline, auditing the data layer, conducting exploratory analysis, redesigning the feature architecture, and re-running comparative model benchmarks, the project evolved into a more disciplined forecasting study covering Bitcoin returns and forward volatility.
+
+The evidence does not support a strong, stable, unconditional FX-to-Bitcoin relationship. Instead, the results indicate that FX can contribute modest and regime-sensitive information for return forecasting, while Bitcoin volatility is more predictable and is primarily explained by Bitcoin-internal structure. Across the shortlisted calibrated diagnostics, the strongest return result came from Random Forest on the augmented feature set (RMSE~0.024943), while the strongest volatility result came from XGBoost on the internal-only feature set (RMSE~0.105460). The central conclusion is therefore qualified rather than expansive: cross-market information matters, but only selectively, and model complexity alone does not create forecasting power.
+
+% Acknowledgements
+\chapter*{Acknowledgements}
+\addcontentsline{toc}{chapter}{Acknowledgements}
+
+I would like to acknowledge the project brief, supporting materials, and research context provided through the MSc Applied Research Project. The iterative nature of this work also made one broader lesson clear: in applied financial forecasting, disciplined data engineering and careful problem framing matter at least as much as model selection.
+
+% Table of Contents
+\tableofcontents
+
+% ---- MAIN MATTER -------------------------------------------------------
+\clearpage
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+% ================================================================
+\chapter{Introduction}
+% ================================================================
+
+Bitcoin is now sufficiently integrated into the wider macro-financial environment that it is natural to ask whether cross-asset information can help forecast it. Among the most plausible candidates are foreign exchange rates. FX markets encode shifts in dollar strength, safe-haven demand, capital flow pressure, commodity sensitivity, and emerging-market stress. If Bitcoin responds to these wider conditions, then lagged FX movements may carry forecasting information.
+
+The motivating project question was whether changes in major and emerging-market currencies can predict subsequent moves in Bitcoin. That question is relevant to investors, policymakers, and academics for different reasons. Investors care about whether cross-market information improves risk-adjusted forecasting performance. Policymakers care about whether Bitcoin increasingly reflects wider global market conditions rather than remaining isolated within crypto-specific dynamics. Academics care about whether cross-market predictability survives robust out-of-sample testing.
+
+The challenge is that a broad forecasting claim can easily become overstated if the underlying pipeline is weak. A model may appear successful because of leakage, invalid pre-processing, or unstable data sources rather than genuine signal. For that reason, this project was approached as an end-to-end research pipeline rather than as a single modelling exercise. The workflow covered data collection, cleaning, exploratory analysis, feature engineering, econometric benchmarking, machine-learning benchmarking, deep-learning benchmarking, and comparative evaluation.
+
+The final contribution of the project is more specific than the original broad FX-predicts-Bitcoin framing. The results suggest that Bitcoin return predictability is weak overall; that FX can add some information for returns but only modestly and conditionally; and that short-horizon Bitcoin volatility is better explained by Bitcoin-internal structure than by wider external augmentation. This makes the final story narrower, but also more credible.
+
+% ================================================================
+\chapter{Literature Review and Research Framing}
+% ================================================================
+
+The literature on Bitcoin forecasting has expanded from early autoregressive and volatility-focused models to broader frameworks that include macro-financial, behavioural, and blockchain-native information. A useful distinction in that literature is between \textit{internal determinants} and \textit{external determinants}.
+
+Internal determinants include lagged returns, realised volatility, momentum, and other market-structure variables generated within the Bitcoin market itself. External determinants include broader equity and commodity indices, dollar strength, FX, investor sentiment, policy-sensitive macro variables, and on-chain indicators.
+
+Recent comparative studies have shown that external augmentation can help in some settings, but they also show that the effect is rarely uniform across targets. In particular, there is an important difference between return forecasting and volatility forecasting. Returns are noisy and difficult to predict out of sample. Volatility tends to be more structured and therefore more forecastable. The literature also consistently warns that more complex models do not automatically outperform simpler alternatives, especially when the signal-to-noise ratio is low.
+
+This project adopted those lessons directly. Rather than treating FX as a single decisive block, the empirical design compared internal, macro, FX, and augmented feature ladders. Rather than assuming deep learning would dominate, the project benchmarked econometric, ML, and DL families on the same rebuilt pipeline. Rather than defending the initial hypothesis at all costs, the research design allowed EDA and out-of-sample performance to refine the final question.
+
+% ================================================================
+\chapter{Data and Pipeline Design}
+% ================================================================
+
+\section{Data Sources}
+
+The final pipeline combines daily data from multiple sources. Market series were collected through Yahoo Finance, including Bitcoin, major FX, emerging-market FX, commodity proxies, equity proxies, and volatility indicators. On-chain information was sourced from CoinMetrics where access remained available. Sentiment data came from the Fear and Greed Index, and search-intensity information came from Google Trends. Macro and market proxy variables included DXY, VIX, gold, oil, and US yield information.
+
+\section{Data Engineering Revisions}
+
+The original repository structure was strong enough to improve, but the live data layer required substantial repairs before serious inference was possible. The collection stage was hardened so that partial source failures would not collapse the pipeline. Fear and Greed parsing was updated to handle changing date formats. CoinMetrics retrieval was revised so that inaccessible metrics would fail gracefully rather than take down the on-chain block.
+
+The cleaning stage also needed significant revision. Broad backward-filling of external data introduced leakage risk and was removed. Transformation rules were separated by economic meaning so that rates, spreads, and other auxiliary series were not forced through inappropriate return transformations. Late-start features such as sentiment measures were preserved when economically meaningful rather than being discarded for not existing at the start of the sample.
+
+These corrections materially improved the reliability of the research workflow. The final cleaned dataset spans 2017--01--01 to 2025--12--31, covering 21 core assets and 3,286 daily return observations. Missingness in the core market data is negligible, while late-start auxiliary series remain available without contaminating earlier observations.
+
+% ================================================================
+\chapter{Exploratory Analysis and Research Recalibration}
+% ================================================================
+
+Exploratory analysis was not treated as a descriptive formality. It was used to decide whether the original research framing remained defensible.
+
+The strongest unconditional correlations with Bitcoin came not from FX but from broader market variables such as the S\&P~500, VIX, and DXY. By contrast, FX relationships were weaker and appeared more conditional than stable. The conditional-correlation analysis showed that several FX pairs changed their relationship with Bitcoin between calmer and more stressed regimes. That result was especially visible in USD/RUB, NZD/USD, EUR/USD, and USD/BRL.
+
+The ETF-era comparison also mattered. The post-ETF period did not produce a dramatic mean-return break in Bitcoin, but it did produce a meaningful variance shift. That justified a structural-break perspective in the downstream design. Tail analysis further showed that heavy tails were substantial across Bitcoin and several FX series, particularly USD/RUB and USD/TRY.
+
+The main implication of the EDA was that the project should not proceed as a generic ``throw all FX at Bitcoin'' exercise. A stronger design was to treat FX as one layer in a broader benchmark structure and to allow regime-dependence to shape the feature taxonomy.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.88\textwidth]{../results/figures/02_correlation_heatmap.png}
+    \caption{Cross-market correlation structure from the EDA stage. Unconditional relationships are stronger for macro and market-stress variables than for FX taken as a broad block.}
+    \label{fig:corr_heatmap}
+\end{figure}
+
+% ================================================================
+\chapter{Methodology}
+% ================================================================
+
+\section{Feature Architecture}
+
+The final feature architecture was built around interpretable benchmark ladders that allow direct attribution of performance differences to feature composition rather than model choice:
+
+\begin{itemize}
+    \item \texttt{internal\_only} --- lagged Bitcoin returns, realised volatility, and momentum
+    \item \texttt{macro\_only} --- DXY, VIX, gold, oil, and US yield proxies
+    \item \texttt{fx\_only} --- major, emerging-market, and commodity-linked currency pairs
+    \item \texttt{internal\_macro} --- combined Bitcoin-internal and macro signals
+    \item \texttt{internal\_fx} --- combined Bitcoin-internal and FX signals
+    \item \texttt{internal\_macro\_fx} --- three-domain combination
+    \item \texttt{augmented} --- full feature set including on-chain, sentiment, and search data
+\end{itemize}
+
+This structure allowed direct tests of whether FX adds value beyond internal Bitcoin structure, whether macro information is a stronger baseline than FX alone, and whether on-chain or sentiment augmentation helps once the broader cross-domain ladder is already in place.
+
+\section{Model Families}
+
+Three model families were compared on identical walk-forward evaluation splits:
+
+\begin{itemize}
+    \item \textbf{Econometric:} na\"{i}ve and historical-mean baselines, ARIMA-type specifications, and regularised linear models (Ridge and Lasso).
+    \item \textbf{Machine Learning:} tree-based nonlinear methods, with Random Forest and XGBoost emerging as the key benchmarks.
+    \item \textbf{Deep Learning:} LSTM, GRU, and PatchTST challengers.
+\end{itemize}
+
+This design ensured that no modelling family would be judged in isolation, and reduced the risk of overstating gains that were actually due to feature construction rather than model structure.
+
+\section{Targets and Evaluation}
+
+The forecasting targets were one-day Bitcoin returns and one-day forward Bitcoin volatility. Evaluation emphasised holdout-window RMSE, mean absolute error (MAE), directional accuracy, and information coefficient. Because return predictability is inherently weak in this domain, the emphasis was placed on comparative out-of-sample performance rather than inflated in-sample fit.
+
+% ================================================================
+\chapter{Results}
+% ================================================================
+
+\section{Headline Findings}
+
+The best return result in the calibrated static holdout diagnostics was obtained by Random Forest on the augmented feature set (RMSE~0.024943). The strongest econometric return challenger was Lasso on the FX-only set (RMSE~0.024957). The difference between the two is extremely small, which is itself informative: feature selection and signal discipline mattered at least as much as model complexity.
+
+For volatility, the strongest result came from XGBoost on the internal-only feature set (RMSE~0.105460). The strongest econometric challenger was Ridge on the internal-only set (RMSE~0.110874). In other words, the volatility problem was both more forecastable and more clearly internal to Bitcoin than the return problem.
+
+\begin{table}[H]
+\centering
+\caption{Best shortlisted models by task, family, and feature set}
+\label{tab:headline}
+\setlength{\tabcolsep}{8pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{llllr}
+\toprule
+\textbf{Task} & \textbf{Family} & \textbf{Model} & \textbf{Feature Set} & \textbf{RMSE} \\
+\midrule
+Return (1D)     & ML            & Random Forest & augmented          & 0.024943 \\
+Return (1D)     & Econometric   & Lasso         & fx\_only           & 0.024957 \\
+Return (1D)     & Deep Learning & LSTM          & internal\_macro\_fx & 0.025304 \\
+\midrule
+Volatility (1D) & ML            & XGBoost       & internal\_only     & 0.105460 \\
+Volatility (1D) & Econometric   & Ridge         & internal\_only     & 0.110874 \\
+Volatility (1D) & Deep Learning & GRU           & internal\_only     & 0.257830 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Return Forecasting}
+
+Return prediction remained difficult across all model families. Although several feature ladders clustered closely near the top of the leaderboard, the gains were modest in economic and statistical terms. The top-performing ML results were concentrated in richer cross-domain ladders such as \texttt{augmented}, \texttt{internal\_macro}, and \texttt{internal\_macro\_fx}, while the best econometric result came from \texttt{fx\_only}.
+
+That pattern suggests that FX is not irrelevant, but it is also not dominant. The evidence supports a claim of selective and conditional predictive content rather than a broad stable relationship. If FX were uniformly strong, one would expect consistent outperformance from FX-heavy ladders across families and targets---that did not occur.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.86\textwidth]{../results/figures/06_ml_regression_comparison.png}
+    \caption{Shortlisted machine-learning comparison for Bitcoin return forecasting. Performance differences are narrow, reinforcing the conclusion that return predictability is weak overall.}
+    \label{fig:ml_return}
+\end{figure}
+
+\section{Volatility Forecasting}
+
+Volatility forecasting delivered a clearer result. The strongest models all relied on Bitcoin-internal information, and wider external augmentation generally weakened performance rather than strengthening it.
+
+This is one of the most important conclusions in the project. It shows that the return and volatility problems should not be discussed as though they were the same forecasting task. The evidence indicates that external market information can help slightly with returns, but volatility is better framed as a Bitcoin-internal risk process.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.82\textwidth]{../results/figures/05_internal_vs_external_comparison.png}
+    \caption{Econometric comparison across feature families. The return story is mixed, but the volatility story is much more clearly dominated by internal Bitcoin structure.}
+    \label{fig:internal_external}
+\end{figure}
+
+\section{Deep Learning}
+
+Deep learning did not outperform the strongest ML or econometric challengers in the current calibrated diagnostic phase. The best DL return result---LSTM on \texttt{internal\_macro\_fx}---still underperformed the strongest ML and econometric benchmarks. DL volatility performance was substantially weaker.
+
+This does not imply that DL has no value in financial forecasting. It does, however, imply that in this project, added complexity did not generate superior out-of-sample forecasting performance---consistent with the broader lesson that architecture depth cannot compensate for weak or unstable signal.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.86\textwidth]{../results/figures/07_dl_vs_ml.png}
+    \caption{Deep learning versus ML and econometric challengers. Deep learning remained a challenger class under the current calibration rather than the leading empirical story.}
+    \label{fig:dl_vs_ml}
+\end{figure}
+
+% ================================================================
+\chapter{Discussion}
+% ================================================================
+
+The final evidence supports a narrower and more defensible conclusion than the original broad project question might suggest.
+
+\textbf{First}, there is no strong evidence of a universal FX-to-Bitcoin predictive channel. The broad cross-market story is too simple. Unconditional FX relationships are weak, and the strongest EDA signals come from broader market conditions.
+
+\textbf{Second}, FX still matters. The best econometric return model was FX-only, and several of the best return ladders retained FX components. The most accurate summary is that FX may contribute incremental and regime-sensitive information for return forecasting, but not at a level that justifies sweeping claims.
+
+\textbf{Third}, volatility is the cleaner forecasting target. The best results are stronger, and the best feature set is simpler. This is useful both practically and conceptually: risk forecasting for Bitcoin should prioritise internal structure, and richer augmentation is not automatically helpful.
+
+\textbf{Fourth}, the project underlines the value of evidence-led recalibration. The strongest improvements did not come from adding more complex models. They came from repairing the data layer, removing leakage-prone cleaning rules, redesigning feature ladders, and allowing EDA to change the downstream modelling plan.
+
+% ================================================================
+\chapter{Conclusions and Recommendations}
+% ================================================================
+
+This project began with the question of whether prior FX movements can predict Bitcoin. After rebuilding the empirical workflow and re-evaluating the evidence step by step, the final answer is more nuanced.
+
+FX does appear to contain some predictive information for Bitcoin returns, but the effect is modest and conditional rather than broad and stable. By contrast, short-horizon Bitcoin volatility is materially more predictable and is best explained by Bitcoin-internal structure. Machine learning produced the strongest headline results, but only narrowly, and deep learning did not justify a leading role in the current evidence.
+
+The strongest practical recommendation is therefore not to pursue ever-wider augmentation by default. For Bitcoin returns, modest gains may be available from carefully selected cross-market context, including FX. For volatility, a parsimonious internal-Bitcoin model is the stronger starting point. For future work, a more extensive rolling evaluation and richer regime-specific testing would be the most valuable next steps.
+
+% ================================================================
+\appendix
+\chapter{Key Data and EDA Facts}
+% ================================================================
+
+The cleaned dataset covers 2017--01--01 to 2025--12--31 with 3,286 daily return observations across 21 core assets. Bitcoin daily returns have mean 0.0015 and standard deviation 0.0348. Heavy-tail behaviour is especially visible in USD/RUB, USD/TRY, and Bitcoin itself. The ETF-era comparison shows a clear variance shift for Bitcoin, supporting regime-aware interpretation. Fear and Greed coverage is 87.98\%, while core market proxies remain above 99.9\% coverage.
+
+\end{document}

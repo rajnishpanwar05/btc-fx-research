@@ -1,0 +1,54 @@
+BTC-FX Research Project Findings Summary
+=======================================
+
+Best overall for Return (1d): Econometric | Lasso | FX only | RMSE=0.024957 | DA=51.9178 | IC=0.0696
+Best overall for Volatility (1d): Econometric | Ridge | Internal only | RMSE=0.110874 | DA=54.9315 | IC=0.8419
+Best overall for btc_return_1d: ML | rf | augmented | RMSE=0.024943 | DA=0.5219 | IC=0.0562
+Best overall for btc_vol_1d_fwd: ML | xgb | internal_only | RMSE=0.105460 | DA=1.0000 | IC=0.8499
+
+Best by family
+Return (1d) | Econometric: Lasso on FX only (RMSE=0.024957, DA=51.9178, IC=0.0696)
+Volatility (1d) | Econometric: Ridge on Internal only (RMSE=0.110874, DA=54.9315, IC=0.8419)
+btc_return_1d | DL: LSTM on internal_macro_fx (RMSE=0.025304, DA=0.5027, IC=-0.0019)
+btc_return_1d | ML: rf on augmented (RMSE=0.024943, DA=0.5219, IC=0.0562)
+btc_vol_1d_fwd | DL: GRU on internal_only (RMSE=0.257830, DA=1.0000, IC=0.5135)
+btc_vol_1d_fwd | ML: xgb on internal_only (RMSE=0.105460, DA=1.0000, IC=0.8499)
+
+Return target interpretation
+Returns remain weakly predictable overall; gains are small and concentrated in feature-set choice rather than model complexity.
+FX and broader augmentation help slightly for returns, but the effect size is modest and unstable across model classes.
+Random Forest on augmented features is the current best static holdout result for returns.
+
+Volatility target interpretation
+Volatility is much more predictable than returns, but the best signal comes from BTC-internal features rather than richer external augmentation.
+XGBoost on internal_only is the current best static holdout result for 1-day forward volatility.
+Adding macro, FX, and auxiliary blocks generally degrades volatility performance.
+
+Model hierarchy
+ML improved more than DL on the shortlisted tasks in the current calibration phase.
+DL did not beat the best econometric/ML baselines in the first diagnostic pass, especially on volatility, so DL should be treated as a challenger rather than the main production model story.
+
+Recommended dissertation narrative
+BTC return predictability from FX exists, if at all, as a small conditional effect rather than a broad stable relationship.
+Macro and cross-market context matter, but richer feature sets do not automatically improve forecasting.
+For risk forecasting, parsimonious BTC-internal structure remains strongest.
+
+Top return models
+ML | rf | augmented | RMSE=0.024943 | DA=0.5219
+ML | rf | internal_macro | RMSE=0.024964 | DA=0.5068
+ML | rf | internal_macro_fx | RMSE=0.025009 | DA=0.5178
+ML | rf | internal_only | RMSE=0.025030 | DA=0.5014
+ML | rf | internal_fx | RMSE=0.025046 | DA=0.5192
+ML | rf | macro_only | RMSE=0.025048 | DA=0.4918
+ML | rf | fx_only | RMSE=0.025062 | DA=0.5096
+ML | lgb | internal_fx | RMSE=0.025091 | DA=0.5192
+
+Top volatility models
+ML | xgb | internal_only | RMSE=0.105460 | DA=1.0000
+ML | xgb | internal_fx | RMSE=0.106473 | DA=1.0000
+ML | xgb | internal_macro_fx | RMSE=0.107545 | DA=1.0000
+ML | lgb | internal_fx | RMSE=0.108566 | DA=1.0000
+ML | lgb | internal_only | RMSE=0.108697 | DA=1.0000
+ML | xgb | internal_macro | RMSE=0.109024 | DA=1.0000
+ML | lgb | internal_macro_fx | RMSE=0.109855 | DA=1.0000
+ML | lgb | internal_macro | RMSE=0.110097 | DA=1.0000

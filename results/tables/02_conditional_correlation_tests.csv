@@ -1,0 +1,15 @@
+asset,calm_corr,stress_corr,delta,z_stat,p_value,significant
+EUR/USD,-0.008,,,,,False
+GBP/USD,-0.026,,,,,False
+USD/JPY,-0.005,,,,,False
+USD/CHF,0.011,,,,,False
+USD/BRL,0.028,,,,,False
+USD/ZAR,0.047,,,,,False
+USD/TRY,-0.039,,,,,False
+USD/INR,0.033,,,,,False
+USD/MXN,0.015,,,,,False
+USD/RUB,0.001,,,,,False
+AUD/USD,-0.042,,,,,False
+USD/CAD,0.038,,,,,False
+USD/NOK,0.029,,,,,False
+NZD/USD,-0.052,,,,,False

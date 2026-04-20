@@ -232,7 +232,7 @@ class TestFeatureSetAssembly:
         macro     = build_macro_features(sample_returns, assets_cfg, cfg)
         onchain   = build_onchain_features(sample_combined, cfg)
         sentiment = build_sentiment_features(sample_combined, cfg)
-        regime    = build_regime_features(sample_returns, sample_combined, cfg)
+        regime    = build_regime_features(sample_returns, sample_combined, sample_prices, cfg)
 
         feature_sets = assemble_feature_sets(
             internal, fx, pca, carry, em_index, macro, onchain, sentiment, regime,
@@ -270,7 +270,7 @@ class TestFeatureSetAssembly:
         macro     = build_macro_features(sample_returns, assets_cfg, cfg)
         onchain   = build_onchain_features(sample_combined, cfg)
         sentiment = build_sentiment_features(sample_combined, cfg)
-        regime    = build_regime_features(sample_returns, sample_combined, cfg)
+        regime    = build_regime_features(sample_returns, sample_combined, sample_prices, cfg)
 
         feature_sets = assemble_feature_sets(
             internal, fx, pca, carry, em_index, macro, onchain, sentiment, regime,
@@ -284,8 +284,8 @@ class TestFeatureSetAssembly:
             assert len(overlap) == 0, \
                 f"Feature set '{name}' has {len(overlap)} overlapping dates in train/test"
 
-    def test_all_five_sets_created(self, sample_returns, sample_prices, sample_combined):
-        """All 5 feature sets must be created."""
+    def test_expected_feature_sets_created(self, sample_returns, sample_prices, sample_combined):
+        """Redesigned feature sets must be created."""
         import yaml
         with open(ROOT / "config" / "settings.yaml") as f:
             cfg = yaml.safe_load(f)
@@ -309,14 +309,17 @@ class TestFeatureSetAssembly:
         macro     = build_macro_features(sample_returns, assets_cfg, cfg)
         onchain   = build_onchain_features(sample_combined, cfg)
         sentiment = build_sentiment_features(sample_combined, cfg)
-        regime    = build_regime_features(sample_returns, sample_combined, cfg)
+        regime    = build_regime_features(sample_returns, sample_combined, sample_prices, cfg)
 
         feature_sets = assemble_feature_sets(
             internal, fx, pca, carry, em_index, macro, onchain, sentiment, regime,
             targets, cfg
         )
 
-        expected = {"internal_only", "fx_only", "internal_fx", "external_all", "full"}
+        expected = {
+            "internal_only", "macro_only", "fx_only", "macro_fx",
+            "internal_macro", "internal_fx", "internal_macro_fx", "augmented"
+        }
         assert set(feature_sets.keys()) == expected, \
             f"Missing feature sets: {expected - set(feature_sets.keys())}"
 
@@ -345,7 +348,7 @@ class TestFeatureSetAssembly:
         macro     = build_macro_features(sample_returns, assets_cfg, cfg)
         onchain   = build_onchain_features(sample_combined, cfg)
         sentiment = build_sentiment_features(sample_combined, cfg)
-        regime    = build_regime_features(sample_returns, sample_combined, cfg)
+        regime    = build_regime_features(sample_returns, sample_combined, sample_prices, cfg)
 
         feature_sets = assemble_feature_sets(
             internal, fx, pca, carry, em_index, macro, onchain, sentiment, regime,
@@ -354,7 +357,7 @@ class TestFeatureSetAssembly:
 
         n_internal = len(feature_sets["internal_only"]["feature_cols"])
         n_fx       = len(feature_sets["fx_only"]["feature_cols"])
-        n_full     = len(feature_sets["full"]["feature_cols"])
+        n_augmented = len(feature_sets["augmented"]["feature_cols"])
 
         assert n_fx > 0, "fx_only should have features"
-        assert n_full >= n_internal, "full should have at least as many features as internal"
+        assert n_augmented >= n_internal, "augmented should have at least as many features as internal"

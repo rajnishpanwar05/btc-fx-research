@@ -81,6 +81,41 @@ FIGURES_DIR  = RESULTS_DIR / "figures"
 for _d in [MODELS_DIR, TABLES_DIR, FIGURES_DIR]:
     _d.mkdir(parents=True, exist_ok=True)
 
+TARGET_FEATURE_PRIORITY = {
+    "btc_return_1d": [
+        "fx_only",
+        "internal_fx",
+        "internal_macro_fx",
+        "internal_only",
+        "macro_only",
+        "internal_macro",
+        "augmented",
+    ],
+    "btc_direction_1d": [
+        "fx_only",
+        "internal_fx",
+        "internal_macro_fx",
+        "internal_only",
+        "macro_only",
+        "internal_macro",
+        "augmented",
+    ],
+    "btc_vol_1d_fwd": [
+        "internal_only",
+        "internal_macro",
+        "internal_fx",
+        "internal_macro_fx",
+        "augmented",
+    ],
+    "btc_vol_7d_fwd": [
+        "internal_only",
+        "internal_macro",
+        "internal_fx",
+        "internal_macro_fx",
+        "augmented",
+    ],
+}
+
 
 def _load_cfg() -> Dict[str, Any]:
     cfg_path = PROJECT_ROOT / "config" / "settings.yaml"
@@ -88,6 +123,87 @@ def _load_cfg() -> Dict[str, Any]:
         with open(cfg_path) as f:
             return yaml.safe_load(f)
     return {}
+
+
+def _walkforward_cfg(cfg: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Normalize config shape for WalkForwardEngine."""
+    cfg = cfg or {}
+    if "models" in cfg and "walkforward" in cfg.get("models", {}):
+        return cfg
+    if "walk_forward" in cfg:
+        return {
+            "models": {
+                "walkforward": {
+                    "initial_train_size": cfg["walk_forward"].get("initial_train_size", 756),
+                    "step_size": cfg["walk_forward"].get("step_size", 21),
+                    "min_train_size": cfg["walk_forward"].get("min_train_size", 504),
+                }
+            }
+        }
+    return {
+        "models": {
+            "walkforward": {
+                "initial_train_size": 756,
+                "step_size": 21,
+                "min_train_size": 504,
+            }
+        }
+    }
+
+
+def load_processed_feature_set(
+    feature_set: str,
+) -> Tuple[pd.DataFrame, pd.DataFrame, List[str]]:
+    """Load processed train/test splits plus explicit feature-name list."""
+    train_path = DATA_DIR / f"{feature_set}_train.csv"
+    test_path = DATA_DIR / f"{feature_set}_test.csv"
+    feat_path = DATA_DIR / f"{feature_set}_feature_names.csv"
+
+    if not (train_path.exists() and test_path.exists() and feat_path.exists()):
+        raise FileNotFoundError(f"Processed feature set '{feature_set}' not found.")
+
+    train = pd.read_csv(train_path, index_col=0, parse_dates=True)
+    test = pd.read_csv(test_path, index_col=0, parse_dates=True)
+    feat_names = pd.read_csv(feat_path)["feature"].tolist()
+    feat_names = [c for c in feat_names if c in train.columns]
+    return train, test, feat_names
+
+
+def load_aligned_feature_target_data(
+    feature_set: str,
+    target: str,
+) -> Tuple[pd.DataFrame, pd.Series, pd.DataFrame, pd.Series]:
+    """Return aligned train/test feature matrices and target vectors."""
+    train, test, feat_names = load_processed_feature_set(feature_set)
+    if target not in train.columns or target not in test.columns:
+        raise KeyError(f"Target '{target}' not found in feature set '{feature_set}'.")
+
+    X_train = train[feat_names].copy().ffill().fillna(0)
+    X_test = test[feat_names].copy().ffill().fillna(0)
+    y_train = train[target].copy()
+    y_test = test[target].copy()
+
+    train_mask = y_train.notna()
+    test_mask = y_test.notna()
+    X_train = X_train.loc[train_mask]
+    y_train = y_train.loc[train_mask]
+    X_test = X_test.loc[test_mask]
+    y_test = y_test.loc[test_mask]
+    return X_train, y_train, X_test, y_test
+
+
+def preferred_feature_sets_for_target(target: str) -> List[str]:
+    return TARGET_FEATURE_PRIORITY.get(target, ["internal_only"])
+
+
+def first_available_feature_set(candidates: List[str]) -> Optional[str]:
+    for feature_set in candidates:
+        try:
+            load_processed_feature_set(feature_set)
+            return feature_set
+        except FileNotFoundError:
+            continue
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -290,20 +406,29 @@ def optimise_hyperparams(
 # ---------------------------------------------------------------------------
 def build_model(model_name: str, params: Dict[str, Any], task: str) -> Any:
     """Instantiate a model from a params dict."""
+    params = dict(params)
     if model_name == "rf":
         Cls = RandomForestRegressor if task == "regression" else RandomForestClassifier
-        return Cls(**params, n_jobs=-1, random_state=42)
+        params.setdefault("n_jobs", -1)
+        params.setdefault("random_state", 42)
+        return Cls(**params)
     elif model_name == "xgb":
         Cls = xgb.XGBRegressor if task == "regression" else xgb.XGBClassifier
-        return Cls(**params, verbosity=0, random_state=42)
+        params.setdefault("verbosity", 0)
+        params.setdefault("random_state", 42)
+        return Cls(**params)
     elif model_name == "lgb":
         Cls = lgb.LGBMRegressor if task == "regression" else lgb.LGBMClassifier
-        return Cls(**params, verbose=-1, random_state=42)
+        params.setdefault("verbose", -1)
+        params.setdefault("random_state", 42)
+        return Cls(**params)
     elif model_name == "catboost":
         if not CATBOOST_AVAILABLE:
             raise RuntimeError("CatBoost not installed.")
         Cls = CatBoostRegressor if task == "regression" else CatBoostClassifier
-        return Cls(**params, verbose=0, random_seed=42)
+        params.setdefault("verbose", 0)
+        params.setdefault("random_seed", 42)
+        return Cls(**params)
     raise ValueError(f"Unknown model: {model_name}")
 
 
@@ -328,7 +453,7 @@ def run_ml_walkforward(
     -------
     y_true, y_pred  — out-of-sample arrays
     """
-    cfg = cfg or {}
+    cfg = _walkforward_cfg(cfg)
     engine = WalkForwardEngine(cfg)
     n = len(X)
     X_arr = X.values
@@ -537,14 +662,14 @@ def build_stacking_ensemble(
         return StackingRegressor(
             estimators=estimators,
             final_estimator=Ridge(alpha=1.0),
-            cv=TimeSeriesSplit(n_splits=5),
+            cv=5,
             n_jobs=-1,
         )
     else:
         return StackingClassifier(
             estimators=estimators,
             final_estimator=RidgeClassifier(alpha=1.0),
-            cv=TimeSeriesSplit(n_splits=5),
+            cv=5,
             n_jobs=-1,
         )
 
@@ -556,51 +681,46 @@ def evaluate_all_ml_models(cfg: Optional[Dict] = None) -> pd.DataFrame:
     """
     Run walk-forward ML evaluation across models × feature sets × targets.
 
-    Feature sets : internal_only, fx_only, internal_fx, full
+    Feature sets : target-specific priority ladder from processed train/test splits
     Targets      : btc_return_1d, btc_direction_1d, btc_vol_1d_fwd, btc_vol_7d_fwd
     Models       : rf, xgb, lgb, catboost (if available)
 
     Saves results/tables/06_ml_results.csv.
     """
     cfg          = cfg or _load_cfg()
+    wf_cfg       = _walkforward_cfg(cfg)
     n_trials     = cfg.get("optuna", {}).get("n_trials", 30)
-    feature_sets = ["internal_only", "fx_only", "internal_fx", "full"]
     reg_targets  = ["btc_return_1d", "btc_vol_1d_fwd", "btc_vol_7d_fwd"]
     clf_targets  = ["btc_direction_1d"]
     model_names  = ["rf", "xgb", "lgb"] + (["catboost"] if CATBOOST_AVAILABLE else [])
 
     all_results: List[Dict] = []
 
-    for fset in feature_sets:
-        X_path = DATA_DIR / f"X_{fset}.csv"
-        y_path = DATA_DIR / f"y_{fset}.csv"
-        if not X_path.exists() or not y_path.exists():
-            logger.warning(f"Data not found for '{fset}' — skipping.")
-            continue
-
-        X_df = pd.read_csv(X_path, index_col=0, parse_dates=True)
-        y_df = pd.read_csv(y_path, index_col=0, parse_dates=True)
-        idx  = X_df.index.intersection(y_df.index)
-        X_df = X_df.loc[idx].dropna()
-        y_df = y_df.loc[X_df.index]
-        logger.info(f"[ML] {fset}: {X_df.shape[0]} obs × {X_df.shape[1]} features")
-
-        for target, task in (
-            [(t, "regression") for t in reg_targets] +
-            [(t, "classification") for t in clf_targets]
-        ):
-            if target not in y_df.columns:
+    for target, task in (
+        [(t, "regression") for t in reg_targets] +
+        [(t, "classification") for t in clf_targets]
+    ):
+        for fset in preferred_feature_sets_for_target(target):
+            try:
+                X_train, y_train, X_test, y_test = load_aligned_feature_target_data(fset, target)
+            except (FileNotFoundError, KeyError):
+                logger.warning(f"Processed data not found for '{fset}' / '{target}' — skipping.")
                 continue
-            y_ser = y_df[target].dropna()
+
             if task == "classification":
-                y_ser = y_ser.astype(int)
-            X_al  = X_df.loc[y_ser.index]
-            if len(y_ser) < 200:
+                y_train = y_train.astype(int)
+                y_test = y_test.astype(int)
+
+            X_full = pd.concat([X_train, X_test])
+            y_full = pd.concat([y_train, y_test])
+            if len(y_full) < 200:
                 continue
 
-            n_hpo   = int(len(y_ser) * 0.7)
-            X_hpo   = X_al.iloc[:n_hpo].values
-            y_hpo   = y_ser.iloc[:n_hpo].values
+            logger.info(f"[ML] {target} | {fset}: {X_full.shape[0]} obs × {X_full.shape[1]} features")
+
+            n_hpo = max(int(len(y_train) * 0.8), min(252, len(y_train)))
+            X_hpo = X_train.iloc[:n_hpo].values
+            y_hpo = y_train.iloc[:n_hpo].values
 
             for model_name in model_names:
                 logger.info(f"  {model_name} | {fset} | {target}")
@@ -609,7 +729,7 @@ def evaluate_all_ml_models(cfg: Optional[Dict] = None) -> pd.DataFrame:
                         model_name, X_hpo, y_hpo, task, n_trials=n_trials
                     )
                     y_true, y_pred = run_ml_walkforward(
-                        X_al, y_ser, model_name, task, cfg, best_params
+                        X_full, y_full, model_name, task, wf_cfg, best_params
                     )
                     m = compute_ml_metrics(y_true, y_pred, task)
                     m.update({"model": model_name, "feature_set": fset,
@@ -639,34 +759,15 @@ def evaluate_all_ml_models(cfg: Optional[Dict] = None) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 def run_shap_analysis(cfg: Optional[Dict] = None) -> Dict[str, pd.DataFrame]:
     """
-    Fit XGBoost on 70% of 'full' feature set, compute SHAP on remaining 30%.
+    Fit XGBoost on the preferred return feature set, compute SHAP on holdout.
     Saves global + per-regime importance tables and shap_values.pkl.
     """
     cfg    = cfg or _load_cfg()
-    fset   = "full"
-    X_path = DATA_DIR / f"X_{fset}.csv"
-    y_path = DATA_DIR / f"y_{fset}.csv"
-
-    if not X_path.exists():
-        logger.warning("Full feature set not found — skipping SHAP.")
+    fset = first_available_feature_set(preferred_feature_sets_for_target("btc_return_1d"))
+    if fset is None:
+        logger.warning("No preferred return feature set found — skipping SHAP.")
         return {}
-
-    X_df = pd.read_csv(X_path, index_col=0, parse_dates=True)
-    y_df = pd.read_csv(y_path, index_col=0, parse_dates=True)
-    idx  = X_df.index.intersection(y_df.index)
-    X_df = X_df.loc[idx].dropna()
-    y_df = y_df.loc[X_df.index]
-
-    target = "btc_return_1d"
-    if target not in y_df.columns:
-        return {}
-
-    y_ser = y_df[target].dropna()
-    X_df  = X_df.loc[y_ser.index]
-    n_tr  = int(len(X_df) * 0.7)
-    X_tr  = X_df.iloc[:n_tr]
-    y_tr  = y_ser.iloc[:n_tr]
-    X_te  = X_df.iloc[n_tr:]
+    X_tr, y_tr, X_te, _ = load_aligned_feature_target_data(fset, "btc_return_1d")
 
     model = xgb.XGBRegressor(
         n_estimators=300, max_depth=6, learning_rate=0.05,
@@ -675,21 +776,21 @@ def run_shap_analysis(cfg: Optional[Dict] = None) -> Dict[str, pd.DataFrame]:
     model.fit(X_tr.values, y_tr.values)
 
     shap_vals, importances = compute_shap_values(model, X_tr, X_te, "xgb")
-    global_summary = shap_group_summary(importances, list(X_df.columns))
+    global_summary = shap_group_summary(importances, list(X_te.columns))
 
     # Regime-conditional SHAP
     output = {"global": global_summary}
-    if "REGIME_etf_era" in X_df.columns:
-        regime_mask = X_df.loc[X_te.index, "REGIME_etf_era"].fillna(0).astype(int)
+    if "REGIME_etf_era" in X_te.columns:
+        regime_mask = X_te["REGIME_etf_era"].fillna(0).astype(int)
         for label, imp_arr in shap_by_regime(model, X_te, regime_mask, "xgb").items():
             key = f"regime_{'post_etf' if label == '1' else 'pre_etf'}"
-            df  = shap_group_summary(imp_arr, list(X_df.columns))
+            df  = shap_group_summary(imp_arr, list(X_te.columns))
             df.to_csv(TABLES_DIR / f"06_shap_{key}.csv", index=False)
             output[key] = df
 
     global_summary.to_csv(TABLES_DIR / "06_shap_global.csv", index=False)
     with open(MODELS_DIR / "shap_values.pkl", "wb") as f:
-        pickle.dump({"shap_vals": shap_vals, "feature_names": list(X_df.columns),
+        pickle.dump({"shap_vals": shap_vals, "feature_names": list(X_te.columns),
                      "X_test": X_te}, f)
     return output
 
@@ -702,36 +803,22 @@ def run_conformal_intervals(cfg: Optional[Dict] = None) -> pd.DataFrame:
     Report empirical coverage at alpha = 0.20, 0.10, 0.05 for XGBoost.
     Uses 60% train / 20% calibration / 20% test split.
     """
-    cfg    = cfg or _load_cfg()
-    fset   = "internal_fx"
-    X_path = DATA_DIR / f"X_{fset}.csv"
-    y_path = DATA_DIR / f"y_{fset}.csv"
-
-    if not X_path.exists():
+    cfg = cfg or _load_cfg()
+    fset = first_available_feature_set(preferred_feature_sets_for_target("btc_return_1d"))
+    if fset is None:
         return pd.DataFrame()
 
-    X_df = pd.read_csv(X_path, index_col=0, parse_dates=True)
-    y_df = pd.read_csv(y_path, index_col=0, parse_dates=True)
-    idx  = X_df.index.intersection(y_df.index)
-    X_df = X_df.loc[idx].dropna()
-    y_df = y_df.loc[X_df.index]
+    X_train, y_train, X_test, y_test = load_aligned_feature_target_data(fset, "btc_return_1d")
+    n_train = len(X_train)
+    n_cal = max(int(n_train * 0.25), 60)
+    n_cal = min(n_cal, n_train // 2)
 
-    target = "btc_return_1d"
-    if target not in y_df.columns:
-        return pd.DataFrame()
-
-    y_ser = y_df[target].dropna()
-    X_df  = X_df.loc[y_ser.index]
-    n     = len(X_df)
-    n_tr  = int(n * 0.6)
-    n_cal = int(n * 0.2)
-
-    X_tr  = X_df.iloc[:n_tr].values
-    y_tr  = y_ser.iloc[:n_tr].values
-    X_cal = X_df.iloc[n_tr: n_tr + n_cal].values
-    y_cal = y_ser.iloc[n_tr: n_tr + n_cal].values
-    X_te  = X_df.iloc[n_tr + n_cal:].values
-    y_te  = y_ser.iloc[n_tr + n_cal:].values
+    X_tr = X_train.iloc[:-n_cal].values
+    y_tr = y_train.iloc[:-n_cal].values
+    X_cal = X_train.iloc[-n_cal:].values
+    y_cal = y_train.iloc[-n_cal:].values
+    X_te = X_test.values
+    y_te = y_test.values
 
     base = xgb.XGBRegressor(n_estimators=500, max_depth=6, learning_rate=0.05,
                               verbosity=0, random_state=42)
@@ -762,58 +849,40 @@ def run_regime_conditional_evaluation(cfg: Optional[Dict] = None) -> pd.DataFram
     Evaluate XGBoost separately for ETF era, vol regime, EM stress regime.
     Directly tests H2: is predictability stronger during EM currency stress?
     """
-    cfg    = cfg or _load_cfg()
-    fset   = "internal_fx"
-    X_path = DATA_DIR / f"X_{fset}.csv"
-    y_path = DATA_DIR / f"y_{fset}.csv"
-
-    if not X_path.exists():
+    cfg = cfg or _load_cfg()
+    fset = first_available_feature_set(preferred_feature_sets_for_target("btc_return_1d"))
+    if fset is None:
         return pd.DataFrame()
 
-    X_df = pd.read_csv(X_path, index_col=0, parse_dates=True)
-    y_df = pd.read_csv(y_path, index_col=0, parse_dates=True)
-    idx  = X_df.index.intersection(y_df.index)
-    X_df = X_df.loc[idx].dropna()
-    y_df = y_df.loc[X_df.index]
-
-    target = "btc_return_1d"
-    if target not in y_df.columns:
-        return pd.DataFrame()
-
-    y_ser = y_df[target].dropna()
-    X_df  = X_df.loc[y_ser.index]
-    n_tr  = int(len(X_df) * 0.6)
+    X_train, y_train, X_test, y_test = load_aligned_feature_target_data(fset, "btc_return_1d")
 
     model = xgb.XGBRegressor(n_estimators=500, max_depth=6, learning_rate=0.05,
                                verbosity=0, random_state=42)
-    model.fit(X_df.iloc[:n_tr].values, y_ser.iloc[:n_tr].values)
-
-    X_te   = X_df.iloc[n_tr:]
-    y_te   = y_ser.iloc[n_tr:]
-    y_pred = model.predict(X_te.values)
+    model.fit(X_train.values, y_train.values)
+    y_pred = model.predict(X_test.values)
 
     frames = []
 
     def _add(col: str, label_map: Dict[str, str], regime_type: str) -> None:
-        if col not in X_df.columns:
+        if col not in X_test.columns:
             return
-        labels = X_df.iloc[n_tr:][col].fillna(0).astype(int).values
-        df = evaluate_by_regime(y_te.values, y_pred, labels)
+        labels = X_test[col].fillna(0).astype(int).values
+        df = evaluate_by_regime(y_test.values, y_pred, labels)
         if df.empty:
             return
         df.index = [label_map.get(i, i) for i in df.index]
         df["regime_type"] = regime_type
         frames.append(df.reset_index().rename(columns={"index": "regime"}))
 
-    _add("REGIME_etf_era",   {"1": "post_etf",  "0": "pre_etf"},  "ETF Era")
-    _add("REGIME_high_vol",  {"1": "high_vol",  "0": "low_vol"},  "Volatility")
+    _add("REGIME_etf_era",   {1: "post_etf", 0: "pre_etf"}, "ETF Era")
+    _add("REGIME_high_vol",  {1: "high_vol", 0: "low_vol"}, "Volatility")
 
     # EM stress column may vary by naming convention
     em_col = next(
-        (c for c in X_df.columns if "em_stress_extreme" in c.lower()), None
+        (c for c in X_test.columns if "em_stress_extreme" in c.lower()), None
     )
     if em_col:
-        _add(em_col, {"1": "em_stress", "0": "em_calm"}, "EM Stress")
+        _add(em_col, {1: "em_stress", 0: "em_calm"}, "EM Stress")
 
     if not frames:
         return pd.DataFrame()
@@ -828,28 +897,17 @@ def run_regime_conditional_evaluation(cfg: Optional[Dict] = None) -> pd.DataFram
 # ---------------------------------------------------------------------------
 def run_stacking_ensemble(cfg: Optional[Dict] = None) -> pd.DataFrame:
     """
-    Walk-forward evaluation of Ridge-stacking ensemble on internal_fx set.
+    Walk-forward evaluation of Ridge-stacking ensemble on the strongest return ladder.
     """
-    cfg    = cfg or _load_cfg()
-    fset   = "internal_fx"
-    X_path = DATA_DIR / f"X_{fset}.csv"
-    y_path = DATA_DIR / f"y_{fset}.csv"
-
-    if not X_path.exists():
+    cfg = cfg or _load_cfg()
+    wf_cfg = _walkforward_cfg(cfg)
+    fset = first_available_feature_set(preferred_feature_sets_for_target("btc_return_1d"))
+    if fset is None:
         return pd.DataFrame()
-
-    X_df = pd.read_csv(X_path, index_col=0, parse_dates=True)
-    y_df = pd.read_csv(y_path, index_col=0, parse_dates=True)
-    idx  = X_df.index.intersection(y_df.index)
-    X_df = X_df.loc[idx].dropna()
-    y_df = y_df.loc[X_df.index]
-
+    X_train, y_train, X_test, y_test = load_aligned_feature_target_data(fset, "btc_return_1d")
+    X_df = pd.concat([X_train, X_test])
+    y_ser = pd.concat([y_train, y_test])
     target = "btc_return_1d"
-    if target not in y_df.columns:
-        return pd.DataFrame()
-
-    y_ser = y_df[target].dropna()
-    X_df  = X_df.loc[y_ser.index]
 
     base_params: Dict[str, Dict] = {
         "rf":  {"n_estimators": 300, "max_depth": 8, "min_samples_leaf": 10,
@@ -863,7 +921,7 @@ def run_stacking_ensemble(cfg: Optional[Dict] = None) -> pd.DataFrame:
         base_params["catboost"] = {"iterations": 300, "depth": 6,
                                     "learning_rate": 0.05}
 
-    engine = WalkForwardEngine(cfg)
+    engine = WalkForwardEngine(wf_cfg)
     n   = len(X_df)
     Xa  = X_df.values
     ya  = y_ser.values
@@ -912,28 +970,22 @@ def main():
         print("\n--- RESULTS SUMMARY ---")
         print(results_df.to_string(index=False))
 
-        # Key finding: internal_only vs internal_fx (XGBoost, btc_return_1d)
+        # Key finding: return ladders should be compared on the new target-specific sets
         sub = results_df[
             (results_df["model"] == "xgb") &
             (results_df["target"] == "btc_return_1d") &
-            (results_df["feature_set"].isin(["internal_only", "internal_fx"]))
+            (results_df["feature_set"].isin(["fx_only", "internal_fx", "internal_macro_fx"]))
         ][["feature_set", "rmse", "da", "r2"]].sort_values("feature_set")
 
-        if len(sub) == 2:
-            base  = sub[sub["feature_set"] == "internal_only"].iloc[0]
-            augmt = sub[sub["feature_set"] == "internal_fx"].iloc[0]
-            d_rmse = (base["rmse"] - augmt["rmse"]) / base["rmse"] * 100
-            d_da   = (augmt["da"] - base["da"]) * 100
+        if len(sub) >= 2:
+            base = sub.loc[sub["rmse"].idxmin()]
+            worst = sub.loc[sub["rmse"].idxmax()]
+            d_rmse = (worst["rmse"] - base["rmse"]) / worst["rmse"] * 100
+            d_da = (base["da"] - worst["da"]) * 100
             print("\n--- KEY FINDING (H1 / Non-Linear) ---")
-            print(f"  XGBoost internal_only  RMSE={base['rmse']:.6f}  DA={base['da']:.3f}")
-            print(f"  XGBoost internal+FX    RMSE={augmt['rmse']:.6f}  DA={augmt['da']:.3f}")
-            print(f"  → FX adds {d_rmse:+.1f}% RMSE improvement, {d_da:+.1f}pp DA")
-            if d_da > 2.0:
-                print("  → Non-linear FX signal IS economically meaningful (>2pp DA gain)")
-            elif d_da > 0:
-                print("  → Marginal non-linear FX gain — weak signal")
-            else:
-                print("  → No non-linear FX gain — consistent with efficient markets (H1 not rejected)")
+            print(f"  Best XGBoost ladder      {base['feature_set']:18s} RMSE={base['rmse']:.6f}  DA={base['da']:.3f}")
+            print(f"  Weakest compared ladder  {worst['feature_set']:18s} RMSE={worst['rmse']:.6f}  DA={worst['da']:.3f}")
+            print(f"  → Best ladder improves RMSE by {d_rmse:+.1f}% and DA by {d_da:+.1f}pp")
 
     print("\n[2/4] SHAP explainability…")
     shap_res = run_shap_analysis(cfg)

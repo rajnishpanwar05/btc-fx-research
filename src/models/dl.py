@@ -86,7 +86,14 @@ except ImportError:
     warnings.warn("neuralforecast not installed. N-HiTS unavailable.", UserWarning)
 
 from src.models.econometric import WalkForwardEngine
-from src.models.ml import compute_ml_metrics, evaluate_by_regime
+from src.models.ml import (
+    compute_ml_metrics,
+    evaluate_by_regime,
+    load_aligned_feature_target_data,
+    preferred_feature_sets_for_target,
+    first_available_feature_set,
+    _walkforward_cfg,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -420,7 +427,7 @@ def run_dl_walkforward(
     -------
     y_true, y_pred : out-of-sample arrays
     """
-    cfg          = cfg or {}
+    cfg          = _walkforward_cfg(cfg or {})
     train_kwargs = train_kwargs or {}
     seq_len      = train_kwargs.get("seq_len", 21)
     engine       = WalkForwardEngine(cfg)
@@ -432,8 +439,6 @@ def run_dl_walkforward(
 
     y_true_all, y_pred_all = [], []
     last_refit = -1
-
-    step_size = cfg.get("walk_forward", {}).get("step_size", 21)
 
     for train_end, predict_idx in engine.splits(n):
         # Only retrain when we hit a new step boundary (save compute)
@@ -756,27 +761,12 @@ def evaluate_all_dl_models(cfg: Optional[Dict] = None) -> pd.DataFrame:
     """
     Run walk-forward DL evaluation: LSTM, GRU, PatchTST (+ TFT/N-HiTS if available).
 
-    Feature set: internal_fx (best from ML step)
-    Targets    : btc_return_1d, btc_vol_1d_fwd
+    Feature sets: target-specific preferred ladders
+    Targets     : btc_return_1d, btc_vol_1d_fwd
 
     Saves results/tables/07_dl_results.csv.
     """
     cfg    = cfg or _load_cfg()
-    fset   = "internal_fx"
-    X_path = DATA_DIR / f"X_{fset}.csv"
-    y_path = DATA_DIR / f"y_{fset}.csv"
-
-    if not X_path.exists() or not y_path.exists():
-        logger.warning(f"Data not found for '{fset}' — skipping DL evaluation.")
-        return pd.DataFrame()
-
-    X_df = pd.read_csv(X_path, index_col=0, parse_dates=True)
-    y_df = pd.read_csv(y_path, index_col=0, parse_dates=True)
-    idx  = X_df.index.intersection(y_df.index)
-    X_df = X_df.loc[idx].dropna()
-    y_df = y_df.loc[X_df.index]
-
-    n_feat   = X_df.shape[1]
     dl_cfg   = cfg.get("models", {}).get("dl", {})
     seq_len  = dl_cfg.get("seq_len", 21)
     epochs   = dl_cfg.get("epochs", 50)
@@ -784,78 +774,84 @@ def evaluate_all_dl_models(cfg: Optional[Dict] = None) -> pd.DataFrame:
     patience = dl_cfg.get("patience", 10)
     hidden   = dl_cfg.get("hidden_size", 128)
 
-    model_specs = [
-        ("LSTM", LSTMForecaster,
-         {"n_features": n_feat, "hidden_size": hidden, "num_layers": 2, "dropout": 0.2}),
-        ("GRU", GRUForecaster,
-         {"n_features": n_feat, "hidden_size": hidden, "num_layers": 2, "dropout": 0.2}),
-        ("PatchTST", PatchTSTForecaster,
-         {"n_features": n_feat, "seq_len": seq_len, "patch_len": 7,
-          "d_model": 64, "n_heads": 4, "n_layers": 2, "dropout": 0.1}),
-    ]
     train_kw = {"seq_len": seq_len, "epochs": epochs, "lr": lr, "patience": patience}
 
     targets  = ["btc_return_1d", "btc_vol_1d_fwd"]
     all_rows: List[Dict] = []
 
     for target in targets:
-        if target not in y_df.columns:
-            continue
-        y_ser  = y_df[target].dropna()
-        X_al   = X_df.loc[y_ser.index]
-        if len(y_ser) < 200:
-            continue
-
-        logger.info(f"[DL] Target: {target}")
-
-        for model_name, ModelClass, model_kw in model_specs:
-            logger.info(f"  Running {model_name}")
+        for fset in preferred_feature_sets_for_target(target)[:3]:
             try:
-                torch.manual_seed(42)
-                y_true, y_pred = run_dl_walkforward(
-                    X_al, y_ser, ModelClass, model_kw.copy(), train_kw.copy(), cfg
-                )
-                if len(y_true) == 0:
-                    continue
-                m = compute_ml_metrics(y_true, y_pred, "regression")
-                m.update({"model": model_name, "feature_set": fset,
-                           "target": target, "n_obs": len(y_true)})
-                all_rows.append(m)
+                X_train, y_train, X_test, y_test = load_aligned_feature_target_data(fset, target)
+            except Exception:
+                continue
+            X_al = pd.concat([X_train, X_test])
+            y_ser = pd.concat([y_train, y_test])
+            if len(y_ser) < 200:
+                continue
 
-                if MLFLOW_AVAILABLE:
-                    with mlflow.start_run(run_name=f"{model_name}_{target}", nested=True):
-                        mlflow.log_params(model_kw)
-                        mlflow.log_metrics(
-                            {k: v for k, v in m.items() if isinstance(v, float)}
-                        )
-            except Exception as e:
-                logger.error(f"  FAILED {model_name}|{target}: {e}")
+            n_feat = X_al.shape[1]
+            model_specs = [
+                ("LSTM", LSTMForecaster,
+                 {"n_features": n_feat, "hidden_size": hidden, "num_layers": 2, "dropout": 0.2}),
+                ("GRU", GRUForecaster,
+                 {"n_features": n_feat, "hidden_size": hidden, "num_layers": 2, "dropout": 0.2}),
+                ("PatchTST", PatchTSTForecaster,
+                 {"n_features": n_feat, "seq_len": seq_len, "patch_len": 7,
+                  "d_model": 64, "n_heads": 4, "n_layers": 2, "dropout": 0.1}),
+            ]
 
-        # TFT (if available)
-        if TFT_AVAILABLE and target == "btc_return_1d":
-            logger.info("  Running TFT")
-            try:
-                y_true, y_pred, attn = run_tft_walkforward(X_al, y_ser, cfg)
-                if len(y_true) > 0:
+            logger.info(f"[DL] Target: {target} | Feature set: {fset}")
+
+            for model_name, ModelClass, model_kw in model_specs:
+                logger.info(f"  Running {model_name}")
+                try:
+                    torch.manual_seed(42)
+                    y_true, y_pred = run_dl_walkforward(
+                        X_al, y_ser, ModelClass, model_kw.copy(), train_kw.copy(), cfg
+                    )
+                    if len(y_true) == 0:
+                        continue
                     m = compute_ml_metrics(y_true, y_pred, "regression")
-                    m.update({"model": "TFT", "feature_set": fset,
+                    m.update({"model": model_name, "feature_set": fset,
                                "target": target, "n_obs": len(y_true)})
                     all_rows.append(m)
-            except Exception as e:
-                logger.error(f"  FAILED TFT|{target}: {e}")
 
-        # N-HiTS (if available)
-        if NF_AVAILABLE and target == "btc_return_1d":
-            logger.info("  Running N-HiTS")
-            try:
-                y_true, y_pred = run_nhits_walkforward(X_al, y_ser, cfg)
-                if len(y_true) > 0:
-                    m = compute_ml_metrics(y_true, y_pred, "regression")
-                    m.update({"model": "NHITS", "feature_set": fset,
-                               "target": target, "n_obs": len(y_true)})
-                    all_rows.append(m)
-            except Exception as e:
-                logger.error(f"  FAILED NHITS|{target}: {e}")
+                    if MLFLOW_AVAILABLE:
+                        with mlflow.start_run(run_name=f"{model_name}_{fset}_{target}", nested=True):
+                            mlflow.log_params(model_kw)
+                            mlflow.log_metrics(
+                                {k: v for k, v in m.items() if isinstance(v, float)}
+                            )
+                except Exception as e:
+                    logger.error(f"  FAILED {model_name}|{fset}|{target}: {e}")
+
+            # TFT / NHITS only on the strongest return ladder to control runtime
+            if fset != preferred_feature_sets_for_target("btc_return_1d")[0]:
+                continue
+            if TFT_AVAILABLE and target == "btc_return_1d":
+                logger.info("  Running TFT")
+                try:
+                    y_true, y_pred, attn = run_tft_walkforward(X_al, y_ser, cfg)
+                    if len(y_true) > 0:
+                        m = compute_ml_metrics(y_true, y_pred, "regression")
+                        m.update({"model": "TFT", "feature_set": fset,
+                                   "target": target, "n_obs": len(y_true)})
+                        all_rows.append(m)
+                except Exception as e:
+                    logger.error(f"  FAILED TFT|{fset}|{target}: {e}")
+
+            if NF_AVAILABLE and target == "btc_return_1d":
+                logger.info("  Running N-HiTS")
+                try:
+                    y_true, y_pred = run_nhits_walkforward(X_al, y_ser, cfg)
+                    if len(y_true) > 0:
+                        m = compute_ml_metrics(y_true, y_pred, "regression")
+                        m.update({"model": "NHITS", "feature_set": fset,
+                                   "target": target, "n_obs": len(y_true)})
+                        all_rows.append(m)
+                except Exception as e:
+                    logger.error(f"  FAILED NHITS|{fset}|{target}: {e}")
 
     results_df = pd.DataFrame(all_rows)
     results_df.to_csv(TABLES_DIR / "07_dl_results.csv", index=False)
@@ -875,26 +871,13 @@ def run_attention_analysis(cfg: Optional[Dict] = None) -> Dict[str, np.ndarray]:
 
     Saves results/models/patchtst_attention.pkl.
     """
-    cfg    = cfg or _load_cfg()
-    fset   = "internal_fx"
-    X_path = DATA_DIR / f"X_{fset}.csv"
-    y_path = DATA_DIR / f"y_{fset}.csv"
-
-    if not X_path.exists():
+    cfg = cfg or _load_cfg()
+    fset = first_available_feature_set(preferred_feature_sets_for_target("btc_return_1d"))
+    if fset is None:
         return {}
-
-    X_df = pd.read_csv(X_path, index_col=0, parse_dates=True)
-    y_df = pd.read_csv(y_path, index_col=0, parse_dates=True)
-    idx  = X_df.index.intersection(y_df.index)
-    X_df = X_df.loc[idx].dropna()
-    y_df = y_df.loc[X_df.index]
-
-    target = "btc_return_1d"
-    if target not in y_df.columns:
-        return {}
-
-    y_ser  = y_df[target].dropna()
-    X_df   = X_df.loc[y_ser.index]
+    X_train, y_train, X_test, y_test = load_aligned_feature_target_data(fset, "btc_return_1d")
+    X_df = pd.concat([X_train, X_test])
+    y_ser = pd.concat([y_train, y_test])
     dl_cfg = cfg.get("models", {}).get("dl", {})
     seq_len = dl_cfg.get("seq_len", 21)
     n_feat  = X_df.shape[1]
@@ -950,26 +933,14 @@ def run_deep_ensemble_pipeline(cfg: Optional[Dict] = None) -> pd.DataFrame:
     5-seed deep ensemble with LSTMForecaster on internal_fx set.
     Reports mean prediction + ensemble uncertainty (std).
     """
-    cfg    = cfg or _load_cfg()
-    fset   = "internal_fx"
-    X_path = DATA_DIR / f"X_{fset}.csv"
-    y_path = DATA_DIR / f"y_{fset}.csv"
-
-    if not X_path.exists():
+    cfg = cfg or _load_cfg()
+    fset = first_available_feature_set(preferred_feature_sets_for_target("btc_return_1d"))
+    if fset is None:
         return pd.DataFrame()
-
-    X_df = pd.read_csv(X_path, index_col=0, parse_dates=True)
-    y_df = pd.read_csv(y_path, index_col=0, parse_dates=True)
-    idx  = X_df.index.intersection(y_df.index)
-    X_df = X_df.loc[idx].dropna()
-    y_df = y_df.loc[X_df.index]
-
+    X_train, y_train, X_test, y_test = load_aligned_feature_target_data(fset, "btc_return_1d")
+    X_al = pd.concat([X_train, X_test])
+    y_ser = pd.concat([y_train, y_test])
     target = "btc_return_1d"
-    if target not in y_df.columns:
-        return pd.DataFrame()
-
-    y_ser    = y_df[target].dropna()
-    X_al     = X_df.loc[y_ser.index]
     n_feat   = X_al.shape[1]
     dl_cfg   = cfg.get("models", {}).get("dl", {})
     seq_len  = dl_cfg.get("seq_len", 21)
@@ -1010,26 +981,14 @@ def run_dl_regime_evaluation(cfg: Optional[Dict] = None) -> pd.DataFrame:
     """
     Evaluate PatchTST separately per regime — extends ML regime analysis to DL.
     """
-    cfg    = cfg or _load_cfg()
-    fset   = "internal_fx"
-    X_path = DATA_DIR / f"X_{fset}.csv"
-    y_path = DATA_DIR / f"y_{fset}.csv"
-
-    if not X_path.exists():
+    cfg = cfg or _load_cfg()
+    fset = first_available_feature_set(preferred_feature_sets_for_target("btc_return_1d"))
+    if fset is None:
         return pd.DataFrame()
-
-    X_df = pd.read_csv(X_path, index_col=0, parse_dates=True)
-    y_df = pd.read_csv(y_path, index_col=0, parse_dates=True)
-    idx  = X_df.index.intersection(y_df.index)
-    X_df = X_df.loc[idx].dropna()
-    y_df = y_df.loc[X_df.index]
-
+    X_train, y_train, X_test, y_test = load_aligned_feature_target_data(fset, "btc_return_1d")
+    X_al = pd.concat([X_train, X_test])
+    y_ser = pd.concat([y_train, y_test])
     target = "btc_return_1d"
-    if target not in y_df.columns:
-        return pd.DataFrame()
-
-    y_ser  = y_df[target].dropna()
-    X_al   = X_df.loc[y_ser.index]
     n_feat = X_al.shape[1]
     dl_cfg = cfg.get("models", {}).get("dl", {})
     seq_len = dl_cfg.get("seq_len", 21)
@@ -1106,7 +1065,6 @@ def main():
             ml_df = pd.read_csv(ml_path)
             best_ml = ml_df[
                 (ml_df["target"] == "btc_return_1d") &
-                (ml_df["feature_set"] == "internal_fx") &
                 (ml_df["task"] == "regression")
             ].nsmallest(1, "rmse")[["model", "rmse", "da"]]
 
@@ -1115,7 +1073,7 @@ def main():
             ].nsmallest(1, "rmse")[["model", "rmse", "da"]]
 
             if len(best_ml) > 0 and len(best_dl) > 0:
-                print("\n--- DL vs BEST ML (internal_fx, btc_return_1d) ---")
+                print("\n--- DL vs BEST ML (btc_return_1d) ---")
                 compare = pd.concat([
                     best_ml.assign(type="ML"),
                     best_dl.assign(type="DL"),

@@ -162,6 +162,29 @@ class TestCleaning:
         assert log_ret.iloc[0].isna().all(), \
             "First row of returns should be NaN (no prior price available)"
 
+    def test_forward_only_fill_preserves_leading_nan_for_late_series(self):
+        """Auxiliary series should not be backfilled into the past."""
+        dates = pd.date_range("2020-01-01", periods=5, freq="D")
+        df = pd.DataFrame({"macro": [np.nan, np.nan, 1.0, 2.0, 3.0]}, index=dates)
+        filled = df.ffill()
+        assert pd.isna(filled.iloc[0, 0])
+        assert pd.isna(filled.iloc[1, 0])
+
+    def test_late_start_series_not_dropped_if_history_is_sufficient(self):
+        """Leading NaNs alone should not disqualify a valid late-start series."""
+        import yaml
+        from src.data.clean import handle_missing
+
+        with open(ROOT / "config" / "settings.yaml") as f:
+            cfg = yaml.safe_load(f)
+
+        dates = pd.date_range("2020-01-01", periods=600, freq="D")
+        values = [np.nan] * 50 + list(np.random.randn(550))
+        data = {"fear_greed": pd.DataFrame({"fear_greed_index": values}, index=dates)}
+
+        cleaned = handle_missing(data, cfg)
+        assert "fear_greed_index" in cleaned["fear_greed"].columns
+
 
 # ---------------------------------------------------------------------------
 # Integration: config loads correctly
@@ -194,3 +217,11 @@ class TestConfig:
         for cat in ["major", "emerging", "commodity_linked"]:
             assert cat in assets["fx"], f"Missing FX category: {cat}"
             assert len(assets["fx"][cat]) > 0, f"Empty FX category: {cat}"
+
+
+class TestCollectorParsing:
+
+    def test_fear_greed_parser_handles_string_dates(self):
+        from src.data.collect import FearGreedCollector
+        parsed = FearGreedCollector._parse_timestamp("04-19-2026")
+        assert parsed == pd.Timestamp("2026-04-19")

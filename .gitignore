@@ -16,6 +16,7 @@ build/
 # Environment
 .env
 .venv
+.venv311/
 env/
 venv/
 *.env
@@ -37,6 +38,13 @@ desktop.ini
 .vscode/
 .idea/
 *.swp
+
+# LaTeX build artifacts
+paper/build/
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.toc
 
 # MLflow
 mlruns/

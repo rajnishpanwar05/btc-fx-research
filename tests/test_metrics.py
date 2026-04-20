@@ -38,6 +38,8 @@ from src.evaluation.metrics import (
     mincer_zarnowitz,
     chow_test,
     cusum_test,
+    _filter_eval_metric_table,
+    _prediction_display_key,
 )
 
 
@@ -400,3 +402,21 @@ class TestCUSUMTest:
         _, cv, max_abs = cusum_test(res)
         # Drifting process → CUSUM >> critical value band
         assert max_abs > cv
+
+
+class TestEvaluationHelpers:
+
+    def test_filter_eval_metric_table_keeps_return_aliases(self):
+        df = pd.DataFrame(
+            {
+                "target": ["btc_return_1d", "Return (1d)", "btc_vol_1d_fwd"],
+                "feature_set": ["fx_only", "internal_only", "internal_only"],
+                "rmse": [1.0, 2.0, 3.0],
+            }
+        )
+        out = _filter_eval_metric_table(df)
+        assert set(out["target"]) == {"btc_return_1d", "Return (1d)"}
+
+    def test_prediction_display_key_includes_feature_set(self):
+        key = _prediction_display_key("Ridge", "internal_fx")
+        assert key == "Ridge | internal_fx"

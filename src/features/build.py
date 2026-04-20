@@ -191,7 +191,10 @@ def build_internal_features(returns: pd.DataFrame,
 
     # 5. Moving averages of price (trend signal)
     if btc_col in prices.columns:
-        btc_price = prices[btc_col]
+        # Price history is typically one row longer than returns because
+        # return calculation drops the first observation. Align all
+        # price-derived features to the returns index before concatenation.
+        btc_price = prices[btc_col].reindex(btc_ret.index)
         for w in [5, 10, 21, 63, 200]:
             ma = btc_price.rolling(w).mean()
             # Price relative to MA (normalised)
@@ -214,14 +217,14 @@ def build_internal_features(returns: pd.DataFrame,
     # 7. High-low range (proxy for intraday vol, if price data available)
     if all(c in prices.columns for c in ["Bitcoin"]):
         # We only have close prices, so use rolling range of closes
-        roll_high = prices[btc_col].rolling(5).max()
-        roll_low  = prices[btc_col].rolling(5).min()
+        btc_price = prices[btc_col].reindex(btc_ret.index)
+        roll_high = btc_price.rolling(5).max()
+        roll_low  = btc_price.rolling(5).min()
         frames.append(
             ((roll_high - roll_low) / roll_low).rename("btc_range_5d")
         )
 
     internal_df = pd.concat(frames, axis=1)
-    internal_df.index = returns.index
 
     # Tag all columns as internal
     internal_df.columns = [
@@ -251,9 +254,12 @@ def build_fx_features(returns: pd.DataFrame,
     """
     logger.info("Building FX features (external determinants) ...")
 
-    lags    = cfg["features"]["return_lags"]
-    windows = cfg["features"]["rolling_windows"]
-    mom_w   = cfg["features"]["momentum_windows"]
+    # EDA showed the unconditional FX signal is weak and likely conditional.
+    # We therefore prefer a smaller, more defensible set of FX features over
+    # a maximal lag/window expansion.
+    lags = [1, 3, 5, 10]
+    vol_windows = [21, 63]
+    mom_w = [21, 63]
 
     # Get all FX column names from assets config
     fx_cols = []
@@ -277,14 +283,19 @@ def build_fx_features(returns: pd.DataFrame,
         for lag in lags:
             frames.append(fx_ret.shift(lag).rename(f"{prefix}_lag{lag}"))
 
-        # Rolling stats
-        for w in windows:
-            frames.append(fx_ret.rolling(w).mean().rename(f"{prefix}_rm{w}"))
+        # Volatility and medium-horizon momentum are more stable than a large
+        # collection of rolling means for noisy daily FX returns.
+        for w in vol_windows:
             frames.append(fx_ret.rolling(w).std().rename(f"{prefix}_rs{w}"))
 
         # Momentum
         for w in mom_w:
             frames.append(fx_ret.rolling(w).sum().rename(f"{prefix}_mom{w}"))
+
+        # Stress-style move flags can matter more than small daily changes.
+        frames.append((fx_ret.abs() > fx_ret.abs().rolling(252).quantile(0.9))
+                      .astype(int)
+                      .rename(f"{prefix}_extreme_move"))
 
     fx_df = pd.concat(frames, axis=1) if frames else pd.DataFrame(index=returns.index)
     logger.info(f"  FX features: {fx_df.shape[1]} columns")
@@ -379,9 +390,12 @@ def build_carry_features(returns: pd.DataFrame,
     logger.info("Building carry trade features ...")
     frames = []
     carry_pairs = cfg["features"]["carry_trade_pairs"]
+    available_lookup = {c.replace("/", ""): c for c in returns.columns}
 
     for pair in carry_pairs:
         hi, lo = pair
+        hi = available_lookup.get(hi.replace("/", ""), hi)
+        lo = available_lookup.get(lo.replace("/", ""), lo)
         if hi in returns.columns and lo in returns.columns:
             diff = returns[hi] - returns[lo]
             name_hi = hi.replace("/", "_")
@@ -390,8 +404,8 @@ def build_carry_features(returns: pd.DataFrame,
 
             frames.append(diff.rename(label))
             frames.append(diff.shift(1).rename(f"{label}_lag1"))
-            frames.append(diff.rolling(21).mean().rename(f"{label}_rm21"))
-            frames.append(diff.rolling(5).std().rename(f"{label}_rs5"))
+            frames.append(diff.rolling(21).sum().rename(f"{label}_mom21"))
+            frames.append(diff.rolling(21).std().rename(f"{label}_rs21"))
 
     if not frames:
         logger.warning("No carry trade pairs found in data")
@@ -482,8 +496,8 @@ def build_macro_features(returns: pd.DataFrame,
 
     macro_names = [a["name"] for a in assets_cfg["macro"]]
     macro_available = [c for c in macro_names if c in returns.columns]
-    lags = cfg["features"]["return_lags"]
-    windows = cfg["features"]["rolling_windows"]
+    lags = [1, 3, 5, 10]
+    windows = [21, 63]
 
     frames = []
 
@@ -495,12 +509,14 @@ def build_macro_features(returns: pd.DataFrame,
             frames.append(s.shift(lag).rename(f"{prefix}_lag{lag}"))
         for w in windows:
             frames.append(s.rolling(w).mean().rename(f"{prefix}_rm{w}"))
+            frames.append(s.rolling(w).std().rename(f"{prefix}_rs{w}"))
 
     # VIX level (not return) as regime feature
     if "VIX" in returns.columns:
         # Reconstruct VIX level from returns is lossy; use the raw version if available
         vix_ret = returns["VIX"]
         frames.append(vix_ret.shift(1).rename("EXT_MACRO_vix_lag1"))
+        frames.append(vix_ret.rolling(21).std().rename("EXT_MACRO_vix_rs21"))
         frames.append((vix_ret > 0).astype(int).rename("EXT_MACRO_vix_rising"))
         # VIX regime dummies (calm <20, normal 20-30, stress >30)
         # We use rolling changes as proxy for VIX levels
@@ -543,19 +559,23 @@ def build_onchain_features(combined: pd.DataFrame,
     """
     logger.info("Building on-chain features ...")
 
-    onchain_cols = [c for c in combined.columns if c.startswith("btc_")]
+    onchain_cols = [
+        c for c in combined.columns
+        if c.startswith("btc_") and c not in {"btc_market_cap"}
+    ]
     if not onchain_cols:
         logger.warning("No on-chain features found — skipping")
         return pd.DataFrame(index=combined.index)
 
-    lags = cfg["features"]["return_lags"]
+    lags = [1, 3, 5]
     frames = []
 
     for col in onchain_cols:
         s = combined[col].dropna()
-        for lag in lags[:4]:  # use shorter lag set for on-chain (weekly data)
+        for lag in lags:
             frames.append(s.shift(lag).rename(f"EXT_ONCHAIN_{col}_lag{lag}"))
         frames.append(s.rolling(7).mean().rename(f"EXT_ONCHAIN_{col}_rm7"))
+        frames.append(s.rolling(30).mean().rename(f"EXT_ONCHAIN_{col}_rm30"))
 
     # Special: exchange net flow direction (positive = selling pressure)
     if "btc_exchange_net_flow" in combined.columns:
@@ -582,12 +602,12 @@ def build_sentiment_features(combined: pd.DataFrame,
     logger.info("Building sentiment features ...")
 
     frames = []
-    lags = cfg["features"]["return_lags"]
+    lags = [1, 3, 5]
 
     # Fear & Greed Index
     if "fear_greed_index" in combined.columns:
         fg = combined["fear_greed_index"]
-        for lag in lags[:4]:
+        for lag in lags:
             frames.append(fg.shift(lag).rename(f"EXT_SENT_fear_greed_lag{lag}"))
         # Change in fear/greed
         frames.append(fg.diff(1).rename("EXT_SENT_fear_greed_delta"))
@@ -620,6 +640,7 @@ def build_sentiment_features(combined: pd.DataFrame,
 # ---------------------------------------------------------------------------
 def build_regime_features(returns: pd.DataFrame,
                            combined: pd.DataFrame,
+                           prices: pd.DataFrame,
                            cfg: dict) -> pd.DataFrame:
     """
     Regime indicator features:
@@ -637,16 +658,19 @@ def build_regime_features(returns: pd.DataFrame,
     for col in dummy_cols:
         frames.append(combined[col].rename(f"REGIME_{col}"))
 
-    # Bitcoin trend regime (based on 200-day MA of returns)
     btc_ret = returns["Bitcoin"]
-    ma_200  = btc_ret.rolling(200).sum()  # cumulative 200d return
-    frames.append((ma_200 > 0).astype(int).rename("REGIME_btc_bull_trend"))
-    frames.append((ma_200 < 0).astype(int).rename("REGIME_btc_bear_trend"))
+    btc_price = prices["Bitcoin"].reindex(returns.index)
+    ma_200 = btc_price.rolling(200).mean()
+    price_vs_ma = (btc_price / ma_200 - 1)
+    frames.append((price_vs_ma > 0.10).astype(int).rename("REGIME_btc_bull_trend"))
+    frames.append((price_vs_ma < -0.10).astype(int).rename("REGIME_btc_bear_trend"))
 
     # Volatility regime (high vol = top 30%)
     vol_21   = btc_ret.rolling(21).std()
     high_vol = (vol_21 > vol_21.rolling(252).quantile(0.70)).astype(int)
     frames.append(high_vol.rename("REGIME_high_vol"))
+    frames.append((vol_21 < vol_21.rolling(252).quantile(0.30)).astype(int)
+                  .rename("REGIME_low_vol"))
 
     regime_df = pd.concat(frames, axis=1)
     regime_df = regime_df.reindex(returns.index)
@@ -671,28 +695,31 @@ def assemble_feature_sets(
     cfg: dict,
 ) -> dict[str, pd.DataFrame]:
     """
-    Assemble the following feature sets for modeling:
-
-    1. 'internal_only'   : BTC autoregressive features only (baseline)
-    2. 'fx_only'         : FX features only (answers BoE question in isolation)
-    3. 'internal_fx'     : Internal + FX (does FX add to autoregressive baseline?)
-    4. 'external_all'    : All external features (FX + macro + on-chain + sentiment)
-    5. 'full'            : All features (internal + all external)
-
-    This split mirrors Wang et al. (2023) internal vs external comparison.
+    Assemble feature sets aligned to the EDA findings:
+      - internal_only       : autoregressive BTC baseline
+      - macro_only          : pure macro/risk benchmark
+      - fx_only             : FX channel in isolation
+      - macro_fx            : external market information only
+      - internal_macro      : internal + macro benchmark
+      - internal_fx         : internal + FX
+      - internal_macro_fx   : internal + macro + FX
+      - augmented           : internal_macro_fx + on-chain + sentiment
     """
     logger.info("Assembling feature sets ...")
 
-    all_external = pd.concat([
-        fx, pca, carry, em_index, macro, onchain, sentiment, regime
-    ], axis=1)
+    fx_block = pd.concat([fx, pca, carry, em_index], axis=1)
+    macro_block = pd.concat([macro, regime], axis=1)
+    aux_block = pd.concat([onchain, sentiment], axis=1)
 
     feature_sets = {
         "internal_only": internal,
-        "fx_only":       pd.concat([fx, pca, carry, em_index], axis=1),
-        "internal_fx":   pd.concat([internal, fx, pca, carry, em_index], axis=1),
-        "external_all":  all_external,
-        "full":          pd.concat([internal, all_external], axis=1),
+        "macro_only": macro_block,
+        "fx_only": fx_block,
+        "macro_fx": pd.concat([macro_block, fx_block], axis=1),
+        "internal_macro": pd.concat([internal, macro_block], axis=1),
+        "internal_fx": pd.concat([internal, fx_block], axis=1),
+        "internal_macro_fx": pd.concat([internal, macro_block, fx_block], axis=1),
+        "augmented": pd.concat([internal, macro_block, fx_block, aux_block], axis=1),
     }
 
     train_end   = pd.Timestamp(cfg["data"]["train_end_date"])
@@ -713,18 +740,30 @@ def assemble_feature_sets(
         train = combined_df[combined_df.index <= train_end]
         test  = combined_df[combined_df.index >= test_start]
 
-        # Drop columns that are >5% NaN in training set
-        nan_pct = train.isna().mean()
-        drop_cols = nan_pct[nan_pct > 0.05].index.tolist()
+        # Drop columns that are too sparse inside their usable training history,
+        # but do not punish legitimate late-start series such as Fear & Greed.
+        drop_cols = []
+        for col in train.columns:
+            if col in target_cols:
+                continue
+            series = train[col]
+            non_na = series.dropna()
+            if non_na.empty:
+                drop_cols.append(col)
+                continue
+            first_valid = series.first_valid_index()
+            last_valid = series.last_valid_index()
+            usable = series.loc[first_valid:last_valid]
+            if usable.isna().mean() > 0.05:
+                drop_cols.append(col)
         # Never drop target columns
-        drop_cols = [c for c in drop_cols if c not in target_cols]
         if drop_cols:
             train = train.drop(columns=drop_cols)
             test  = test.drop(columns=drop_cols, errors="ignore")
 
-        # Forward-fill remaining NaNs
-        train = train.ffill().bfill()
-        test  = test.ffill().bfill()
+        # Fill remaining interior NaNs without introducing future information
+        train = train.ffill()
+        test = test.ffill()
 
         feature_cols = [c for c in train.columns if c not in target_cols]
 
@@ -827,7 +866,7 @@ def main():
     macro     = build_macro_features(returns, assets_cfg, cfg)
     onchain   = build_onchain_features(combined, cfg)
     sentiment = build_sentiment_features(combined, cfg)
-    regime    = build_regime_features(returns, combined, cfg)
+    regime    = build_regime_features(returns, combined, prices, cfg)
 
     # Feature count summary
     logger.info("")
@@ -862,11 +901,14 @@ def main():
     logger.success("Feature engineering complete.")
     logger.info("")
     logger.info("Feature sets saved to data/processed/:")
-    logger.info("  internal_only  — BTC autoregressive baseline")
-    logger.info("  fx_only        — FX external features (BoE question)")
-    logger.info("  internal_fx    — Internal + FX (key comparison)")
-    logger.info("  external_all   — All external features")
-    logger.info("  full           — All features combined")
+    logger.info("  internal_only      — BTC autoregressive baseline")
+    logger.info("  macro_only         — macro/risk benchmark")
+    logger.info("  fx_only            — FX in isolation")
+    logger.info("  macro_fx           — external market information")
+    logger.info("  internal_macro     — internal + macro")
+    logger.info("  internal_fx        — internal + FX")
+    logger.info("  internal_macro_fx  — internal + macro + FX")
+    logger.info("  augmented          — internal_macro_fx + on-chain + sentiment")
     logger.info("")
     logger.info("Next: python -m src.models.econometric or make models")
 

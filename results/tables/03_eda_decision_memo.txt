@@ -1,0 +1,107 @@
+EDA DECISION MEMO
+========================================================================
+Sample: 2017-01-02 to 2025-12-31 (3,286 daily obs)
+
+1. Coverage Snapshot
+----------------------------------------
+fear_greed_index           87.98% non-null
+S&P 500                    99.94% non-null
+US 10Y Yield               99.94% non-null
+DXY                        99.94% non-null
+VIX                        99.94% non-null
+WTI Oil                    99.94% non-null
+Gold                       99.94% non-null
+NZD/USD                    99.97% non-null
+USD/CAD                    99.97% non-null
+AUD/USD                    99.97% non-null
+USD/NOK                    99.97% non-null
+USD/MXN                    99.97% non-null
+
+2. Tail / Distribution Flags
+----------------------------------------
+USD/RUB                   kurt=100.48 skew=3.49 p01=-0.0375 p99=0.0382
+USD/TRY                   kurt=9.44 skew=0.61 p01=-0.0187 p99=0.0264
+USD/NOK                   kurt=7.69 skew=0.16 p01=-0.0164 p99=0.0180
+US 10Y Yield              kurt=6.32 skew=-0.13 p01=-0.0651 p99=0.0625
+S&P 500                   kurt=5.88 skew=-0.34 p01=-0.0285 p99=0.0241
+WTI Oil                   kurt=4.93 skew=-0.55 p01=-0.0628 p99=0.0492
+VIX                       kurt=4.44 skew=0.52 p01=-0.1578 p99=0.1961
+USD/INR                   kurt=4.04 skew=0.13 p01=-0.0086 p99=0.0095
+
+3. BTC Cross-Sectional Correlations (Spearman)
+----------------------------------------
+S&P 500                   +0.188
+VIX                       -0.156
+DXY                       -0.100
+Gold                      +0.082
+NZD/USD                   -0.052
+AUD/USD                   -0.047
+USD/ZAR                   +0.043
+GBP/USD                   -0.040
+USD/CAD                   +0.036
+WTI Oil                   +0.034
+
+4. Pre/Post ETF Shift Flags
+----------------------------------------
+USD/TRY                   std 0.0076->0.0023 var_p=5.823e-36 mean_p=0.05212
+US 10Y Yield              std 0.0219->0.0106 var_p=8.574e-20 mean_p=0.8571
+USD/INR                   std 0.0032->0.0020 var_p=4.155e-19 mean_p=0.5548
+Bitcoin                   std 0.0371->0.0249 var_p=4.3e-12 mean_p=0.5001
+USD/ZAR                   std 0.0081->0.0058 var_p=7.391e-11 mean_p=0.3427
+Gold                      std 0.0070->0.0091 var_p=1.978e-09 mean_p=0.006442
+USD/CAD                   std 0.0037->0.0028 var_p=1.049e-06 mean_p=0.4899
+USD/BRL                   std 0.0085->0.0067 var_p=1.102e-05 mean_p=0.8619
+
+5. BTC Volatility Regime Summary
+----------------------------------------
+low        mean=+0.0013 std=0.0176 fear_greed=49.7 n=817
+mid_low    mean=+0.0002 std=0.0265 fear_greed=48.3 n=816
+mid_high   mean=+0.0021 std=0.0351 fear_greed=48.8 n=816
+high       mean=+0.0026 std=0.0502 fear_greed=40.2 n=817
+
+6. FX Correlation Regime Shift (Stress - Calm)
+----------------------------------------
+USD/RUB                   full=+0.003 calm=-0.033 stress=+0.036 delta=+0.070
+NZD/USD                   full=-0.052 calm=-0.077 stress=-0.008 delta=+0.069
+EUR/USD                   full=-0.014 calm=-0.024 stress=+0.023 delta=+0.047
+USD/BRL                   full=+0.033 calm=-0.001 stress=+0.045 delta=+0.046
+AUD/USD                   full=-0.047 calm=-0.030 stress=-0.013 delta=+0.018
+USD/MXN                   full=+0.007 calm=+0.003 stress=+0.018 delta=+0.016
+USD/JPY                   full=+0.004 calm=-0.013 stress=-0.006 delta=+0.006
+USD/TRY                   full=-0.011 calm=-0.010 stress=-0.010 delta=-0.000
+
+7. Best Short FX Lead-Lag vs BTC
+----------------------------------------
+USD/JPY                   lag=3 corr=-0.044
+USD/CAD                   lag=6 corr=+0.043
+GBP/USD                   lag=4 corr=-0.038
+USD/ZAR                   lag=5 corr=-0.036
+USD/RUB                   lag=4 corr=+0.036
+AUD/USD                   lag=7 corr=+0.033
+USD/CHF                   lag=3 corr=-0.032
+USD/INR                   lag=7 corr=-0.028
+
+8. On-Chain / Sentiment Association With BTC
+----------------------------------------
+btc_market_cap            corr=+0.985 n=3286
+trends_crypto_crash       corr=-0.073 n=3286
+btc_tx_count              corr=+0.042 n=3286
+btc_exchange_inflow       corr=-0.026 n=3286
+btc_hash_rate             corr=-0.026 n=3286
+btc_exchange_net_flow     corr=-0.026 n=3286
+fear_greed_index          corr=+0.025 n=2891
+trends_bitcoin_price      corr=-0.019 n=3286
+trends_buy_bitcoin        corr=+0.017 n=3286
+btc_active_addresses      corr=+0.012 n=3286
+
+9. Simple BTC Return Shift at ETF Date
+----------------------------------------
+ETF dummy coef=-0.00080, p=0.5864
+
+10. Provisional Modeling Implications
+----------------------------------------
+Use regime-conditional evaluation; ETF-era and volatility segmentation both look justified.
+Treat FX signal as conditional, not uniformly stable across the sample.
+Retain on-chain and Fear & Greed because they are now available and should be tested for incremental value.
+Do not rely on FRED-derived features until that ingestion path is stabilized.
+Be cautious with heavy-tailed assets like USD/RUB and BTC; robust models / scaling remain important.
