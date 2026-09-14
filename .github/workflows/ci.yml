@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  lint-and-test:
+    name: Lint & Test (Python 3.11)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Miniconda
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          python-version: "3.11"
+          environment-file: environment-ci.yml
+          activate-environment: btc_fx_ci
+          auto-activate-base: false
+
+      - name: Cache conda packages
+        uses: actions/cache@v4
+        with:
+          path: ~/conda_pkgs_dir
+          key: conda-${{ runner.os }}-${{ hashFiles('environment-ci.yml') }}
+          restore-keys: conda-${{ runner.os }}-
+
+      - name: Lint with ruff
+        shell: bash -l {0}
+        run: ruff check src/ tests/
+
+      - name: Run tests
+        shell: bash -l {0}
+        run: pytest tests/ -v --tb=short

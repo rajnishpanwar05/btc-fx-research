@@ -13,7 +13,7 @@
 #   make clean       → remove generated files
 # =============================================================================
 
-.PHONY: help setup all data features models evaluate dashboard test clean lint
+.PHONY: help setup all data features models evaluate dashboard test clean lint pre-commit
 
 PYTHON = python
 CONDA_ENV = btc_fx_research
@@ -31,7 +31,8 @@ help:
 	@echo "  make dashboard  Launch Streamlit dashboard"
 	@echo "  make test       Run unit tests"
 	@echo "  make lint       Run code linting"
-	@echo "  make clean      Remove generated outputs"
+	@echo "  make clean      Remove generated outputs
+  make pre-commit Install pre-commit hooks"
 	@echo ""
 
 # -----------------------------------------------------------------------------
@@ -40,6 +41,11 @@ help:
 setup:
 	conda env create -f environment.yml
 	@echo "Environment created. Run: conda activate $(CONDA_ENV)"
+
+pre-commit:
+	pip install pre-commit
+	pre-commit install
+	@echo "Pre-commit hooks installed."
 
 # -----------------------------------------------------------------------------
 # Full pipeline

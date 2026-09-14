@@ -1,158 +1,177 @@
 # =============================================================================
-# settings.yaml — Central configuration for BTC-FX Research Project
-# ALL parameters live here. No magic numbers in code.
+# settings.yaml — Central configuration for the BTC-FX research project
+#
+# HONESTY NOTE (restructured 2026-09-05, Phase 3 of REBUILD_PLAN.md)
+# This file is split into two parts:
+#
+#   PART 1 — WIRED:     read by the code. Changing these changes results.
+#   PART 2 — NOT WIRED: NOT read by any code. Changing these changes NOTHING.
+#                       They record design intent and form the wiring work list.
+#
+# The audit that established this is in `docs/config_audit.md`, including the
+# grep that reproduces it. Do not move a key from Part 2 to Part 1 without
+# actually wiring it and adding a test.
 # =============================================================================
 
-project:
-  name: "Bitcoin-FX Predictability: Regime-Dependent Information Transmission"
-  version: "1.0.0"
-  random_seed: 42
-  log_level: "INFO"
+# #############################################################################
+# PART 1 — WIRED. These are read by src/. Changing them changes results.
+# #############################################################################
 
-# -----------------------------------------------------------------------------
-# Data Settings
-# -----------------------------------------------------------------------------
+project:
+  random_seed: 42                    # read: features/build.py (PCA), models/*
+
 data:
+  # --- study window -----------------------------------------------------------
   start_date: "2017-01-01"
-  end_date: "2025-12-31"
-  frequency: "1d"                    # daily primary frequency
-  structural_break_date: "2024-01-10"  # Bitcoin ETF approval date
+  end_date: "2025-12-31"             # ⚠️ Phase 4 extends this to the collection date.
+                                     #    ~9 months of data currently unused (today: 2026-09).
+                                     #    Decision made in advance, recorded in docs/config_audit.md,
+                                     #    so it cannot be a post-hoc specification search.
+
+  structural_break_date: "2024-01-10"  # US spot Bitcoin ETF approval — candidate break (H2)
+
+  # --- static train/test split ------------------------------------------------
+  # ⚠️ DIAGNOSTIC ONLY. This split sits exactly on the structural break above, so
+  #    model quality and regime change are confounded and cannot be separated.
+  #    WALK-FORWARD (below) IS THE AUTHORITATIVE PROTOCOL. Any headline result must
+  #    come from walk-forward; static-split numbers are secondary and must be
+  #    labelled as such. See docs/config_audit.md §1.
   train_end_date: "2023-12-31"
   test_start_date: "2024-01-01"
 
-  raw_path: "data/raw"
-  interim_path: "data/interim"
-  processed_path: "data/processed"
+  # --- data quality rules -----------------------------------------------------
+  max_missing_pct: 0.05              # drop an asset if >5% missing
+  min_observations: 500              # minimum observations to include an asset
 
-  # Missing value handling
-  max_missing_pct: 0.05              # drop asset if >5% missing
-  fill_method: "ffill"               # forward-fill then back-fill
-  min_observations: 500              # minimum obs to include an asset
-
-# -----------------------------------------------------------------------------
-# Feature Engineering Settings
-# -----------------------------------------------------------------------------
 features:
-  return_lags: [1, 2, 3, 5, 10, 21]          # lag periods for returns
-  rolling_windows: [5, 10, 21, 63]            # rolling stat windows (days)
-  pca_n_components: 4                         # FX factor decomposition
-  carry_trade_pairs:                          # high-yield vs low-yield
+  return_lags: [1, 2, 3, 5, 10, 21]           # ~1 day, 1 week, 1 month
+  rolling_windows: [5, 10, 21, 63]            # trading days: 1w, 2w, 1m, 3m
+  momentum_windows: [21, 63, 252]             # 1m, 3m, 12m
+  pca_n_components: 4                         # FX factor decomposition; fitted on TRAIN ONLY
+  carry_trade_pairs:                          # high-yield vs low-yield currency pairs
     - ["USDBRL", "USDJPY"]
     - ["USDTRY", "USDCHF"]
     - ["USDZAR", "EURUSD"]
-  momentum_windows: [21, 63, 252]             # 1m, 3m, 12m momentum
-  volatility_window: 21                       # rolling vol window
 
-# -----------------------------------------------------------------------------
-# Regime Detection Settings
-# -----------------------------------------------------------------------------
-regimes:
-  n_regimes: 3                       # bull, bear, sideways
-  vix_low_threshold: 20              # calm regime
-  vix_high_threshold: 30             # stress regime
-  em_stress_percentile: 75           # EM capital flight index threshold
-  ms_var_states: 2                   # Markov-switching states
-
-# -----------------------------------------------------------------------------
-# Model Settings
-# -----------------------------------------------------------------------------
 models:
-
-  # Walk-forward validation
-  walkforward:
-    initial_train_size: 756          # 3 years of daily data
-    step_size: 21                    # refit every 21 days (monthly)
+  walkforward:                       # ✅ the authoritative evaluation protocol
+    initial_train_size: 756          # 3 years of trading days before the first forecast
+    step_size: 21                    # refit monthly
     min_train_size: 504              # never train on less than 2 years
 
-  # Econometric
-  econometric:
-    var_max_lags: 10
-    garch_p: 1
-    garch_q: 1
-    arima_max_p: 5
-    arima_max_q: 5
-    dcc_garch_lags: 1
-    ms_var_lags: 2
 
-  # Random Forest
-  random_forest:
-    n_estimators: 500
-    max_depth: 10
-    min_samples_leaf: 20
-    max_features: "sqrt"
-    n_jobs: -1
+# #############################################################################
+# PART 2 — NOT WIRED. No code reads anything below this line.
+# Editing these values changes NOTHING. They are design intent + a work list.
+# Verify with:
+#   grep -rhno 'cfg\[[^]]*\]\(\[[^]]*\]\)*' src/*.py src/*/*.py | sort -u
+# #############################################################################
 
-  # XGBoost
-  xgboost:
-    n_estimators: 500
-    max_depth: 6
-    learning_rate: 0.01
-    subsample: 0.8
-    colsample_bytree: 0.8
-    reg_alpha: 0.1
-    reg_lambda: 1.0
-    early_stopping_rounds: 50
+# --- Regime definitions -------------------------------------------------------
+# STATUS: hardcoded in src/, not read from here. Wiring assigned to Phase 5.
+regimes:
+  # 🔴 LEAKAGE BUG + MISMATCH. src/features/build.py hardcodes `em_stress.quantile(0.90)`
+  #    — a different value from what this file used to claim (75) — AND computes it over
+  #    the FULL sample, including the test period. That is lookahead bias, and the affected
+  #    column (EXT_EM_stress_extreme) is exactly what defines the H2 stress regime.
+  #    Value corrected here to 90 to match reality. Phase 5 must (a) wire this key,
+  #    (b) compute the threshold on the training window only, (c) add a regression test.
+  #    At the 90th percentile the stress regime holds only ~39 observations, which is too
+  #    few to test H2 with power — the 75-vs-90 trade-off is decided in Phase 5.
+  em_stress_percentile: 90
 
-  # LightGBM
-  lightgbm:
-    n_estimators: 500
-    max_depth: 6
-    learning_rate: 0.01
-    num_leaves: 31
-    subsample: 0.8
-    colsample_bytree: 0.8
-    reg_alpha: 0.1
-    reg_lambda: 1.0
+  vix_low_threshold: 20              # calm regime  — not wired
+  vix_high_threshold: 30             # stress regime — not wired
+  n_regimes: 3                       # bull / bear / sideways — not wired
 
-  # Temporal Fusion Transformer
-  tft:
-    hidden_size: 128
-    attention_head_size: 4
-    dropout: 0.1
-    hidden_continuous_size: 32
-    max_epochs: 100
-    batch_size: 64
-    learning_rate: 0.001
-    gradient_clip_val: 0.1
-    lookback: 30                     # days of history as context
+# --- Econometric model settings -----------------------------------------------
+# STATUS: not read. Orders are hardcoded in src/models/econometric.py.
+econometric:
+  # The real behaviour: `run_arima_walkforward(y, cfg, order=(5,0,0))` — a pure AR(5)
+  # with NO moving-average term. Every saved artifact is `arima5,0,0`. The previous
+  # `arima_max_p`/`arima_max_q: 5` keys advertised an order search that never happened;
+  # they are removed. AR(5) is a defensible baseline (matches the reference paper) —
+  # it just has to be stated honestly rather than dressed up as a search.
+  arima_order: [5, 0, 0]
+  garch_p: 1
+  garch_q: 1
+  var_max_lags: 10
 
-  # N-HiTS
-  nhits:
-    input_size: 30
-    h: 1                             # forecast horizon (1-day ahead)
-    max_steps: 1000
-    learning_rate: 0.001
-    batch_size: 32
+# --- Models that DO NOT EXIST in the codebase ---------------------------------
+# Kept deliberately: these record real design intent, and Phase 6b will build
+# estimated regimes because the Bitcoin literature (MS-GARCH, Markov-switching, HMM)
+# expects them. This is the single largest methodological upgrade available.
+not_yet_implemented:
+  ms_var_states: 2
+  ms_var_lags: 2
+  dcc_garch_lags: 1
 
-# -----------------------------------------------------------------------------
-# Evaluation Settings
-# -----------------------------------------------------------------------------
+# --- Model hyperparameters ----------------------------------------------------
+# STATUS: not read. Tree models are Optuna-tuned or use library defaults;
+# DL hyperparameters are set in src/models/dl.py. Wiring assigned to Phase 6.
+random_forest:
+  n_estimators: 500
+  max_depth: 10
+  min_samples_leaf: 20
+  max_features: "sqrt"
+
+xgboost:
+  n_estimators: 500
+  max_depth: 6
+  learning_rate: 0.01
+  subsample: 0.8
+  colsample_bytree: 0.8
+  reg_alpha: 0.1
+  reg_lambda: 1.0
+  early_stopping_rounds: 50
+
+lightgbm:
+  n_estimators: 500
+  max_depth: 6
+  learning_rate: 0.01
+  num_leaves: 31
+  subsample: 0.8
+  colsample_bytree: 0.8
+
+# TFT and N-HiTS are implemented in src/models/dl.py but behind conditional imports
+# (TFT_AVAILABLE / NHITS_AVAILABLE). No result artifact confirms they have ever run.
+# Do not claim them as benchmarked models until artifacts exist.
+tft:
+  hidden_size: 128
+  attention_head_size: 4
+  dropout: 0.1
+  max_epochs: 100
+  batch_size: 64
+  learning_rate: 0.001
+  lookback: 30
+
+nhits:
+  input_size: 30
+  h: 1
+  max_steps: 1000
+  learning_rate: 0.001
+  batch_size: 32
+
+# --- Evaluation ---------------------------------------------------------------
+# STATUS: not read. These values ARE the ones used, but they are hardcoded as
+# defaults inside src/evaluation/metrics.py. Wiring assigned to Phase 7 — this is
+# the highest-priority wiring job, because these are the parameters a referee is
+# most likely to want to vary.
 evaluation:
-  bootstrap_n_samples: 1000          # bootstrap iterations for CIs
-  bootstrap_confidence: 0.95         # 95% confidence intervals
-  dm_test_alternative: "two-sided"   # Diebold-Mariano test direction
-  mcs_confidence: 0.10               # Model Confidence Set alpha
+  bootstrap_n_samples: 1000
+  bootstrap_confidence: 0.95
+  dm_test_alternative: "two-sided"
+  mcs_confidence: 0.10
   significance_level: 0.05
   granger_max_lags: 10
-  bonferroni_correction: true        # multiple testing correction
+  bonferroni_correction: true
 
-  metrics:
-    - "rmse"
-    - "mae"
-    - "mape"
-    - "directional_accuracy"
-    - "sharpe_ratio"                 # economic significance
-    - "information_coefficient"      # IC — standard in quant finance
-
-# -----------------------------------------------------------------------------
-# Visualization Settings
-# -----------------------------------------------------------------------------
+# --- Visualisation ------------------------------------------------------------
+# STATUS: not read. Plot styling is set inside src/visualization/plots.py.
 visualization:
   dpi: 300
   figure_format: "png"
   style: "seaborn-v0_8-whitegrid"
   palette: "husl"
   figsize_default: [12, 6]
-  figsize_wide: [18, 6]
-  figsize_square: [10, 10]
   save_path: "results/figures"
